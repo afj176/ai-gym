@@ -112,11 +112,13 @@ public sealed partial class MainWindow
         var dAction=Button("Pause",async(_,_)=>{if(Selected() is {} job)await Act(job);},true);
         var cancel=Button("Cancel download",async(_,_)=>{if(Selected() is {} job)try{service.Pause(job.Id,true);}catch(Exception error){await Notice("Download",error.Message);}});
         var modelCard=Button("View model card ↗",async(_,_)=>{if(Selected() is {} job)await Windows.System.Launcher.LaunchUriAsync(HubClient.ModelPage(job.Repository));});
-        var selectedContent=Stack(dTitle,dRepo,modelCard,stages.View,dState,dProgress,dBytes,dRate,FormGrid(170,dAction,cancel),dDetail,dFiles,dPath,new Expander{Header="Details",Content=dFacts,HorizontalAlignment=HorizontalAlignment.Stretch},Text("Models remain stopped until you choose Start & connect in Library.",12));
+        var dArt=Mascot("27-receive-download",96);dArt.HorizontalAlignment=HorizontalAlignment.Left;dArt.Visibility=Visibility.Collapsed;
+        var selectedContent=Stack(dArt,dTitle,dRepo,modelCard,stages.View,dState,dProgress,dBytes,dRate,FormGrid(170,dAction,cancel),dDetail,dFiles,dPath,new Expander{Header="Details",Content=dFacts,HorizontalAlignment=HorizontalAlignment.Stretch},Text("Models remain stopped until you choose Start & connect in Library.",12));
         var downloadsPage=InspectorLayout(Vertical(Stack(Toolbar(Display(Text("Downloads",24)),Button("Model locations",(_,_)=>openModelLocations?.Invoke())),count,Toolbar(query,statusFilter)),downloadBody),VerticalScroll(selectedContent),"Selected download");
         void Detail(ModelDownload? j)
         {
             foreach(var control in new FrameworkElement[]{modelCard,stages.View,dState,dProgress,dBytes,dRate,dAction,cancel,dDetail,dFiles,dPath})control.Visibility=j==null?Visibility.Collapsed:Visibility.Visible;
+            dArt.Visibility=j is {State:"Downloading" or "Queued" or "Verifying files"}?Visibility.Visible:Visibility.Collapsed;
             if(j==null)return;
             dTitle.Text=j.Name;dRepo.Text=j.Repository+" · "+j.Variant;
             dState.Text=j.State=="Downloading"?j.Percent.ToString("0")+"%":j.State;

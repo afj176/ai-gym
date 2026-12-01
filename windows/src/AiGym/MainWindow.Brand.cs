@@ -31,7 +31,9 @@ public sealed partial class MainWindow
         "01-peek-over", "02-lean-left", "03-look-up", "04-sit-on-tab", "05-hang-below",
         "06-tap-next", "07-drop-example", "08-sort-samples", "09-inspect-sample", "10-ready-set",
         "11-tune-dial", "12-monitor-loss", "13-checkpoint", "14-pause", "15-resume",
-        "16-compare", "17-connect", "18-review-plan", "19-finish", "20-welcome"
+        "16-compare", "17-connect", "18-review-plan", "19-finish", "20-welcome",
+        "21-peek-around-right", "22-brace-card-side", "23-hold-card-up", "24-step-onto-card", "25-check-gpu-fit",
+        "26-install-runtime", "27-receive-download", "28-flag-sample", "29-measure-context", "30-first-token"
     ];
 
     static BitmapImage BrandImage(string relative, int decodeWidth = 0)

@@ -6,7 +6,7 @@ import threading
 from gi.repository import Adw, GLib, Gtk
 
 from .. import connections, models
-from .common import (Notice, box, button, card, clear, dropdown, empty_state, heading, muted, on_main, page, pill, row,
+from .common import (Notice, Pose, box, button, card, clear, dropdown, empty_state, heading, muted, on_main, page, pill, row,
                      run_async, spacer, state_tone)
 
 DEVICES = (("CPU", "cpu"), ("GPU · NVIDIA CUDA", "cuda"), ("GPU · AMD ROCm", "rocm"), ("GPU · Intel XPU", "xpu"))
@@ -52,8 +52,9 @@ def build(window):
     runtime_list.add_css_class("boxed-list")
     runtime_list.append(llama_entry)
     runtime_list.append(python_entry)
+    runtime_art = Pose("runtime.setup", 117)
     setup = box(card(heading("Model locations", 18), locations, row(button("Add folder…", lambda: add_location()), spacer()), common_list),
-                card(heading("Runtimes", 18), muted("GGUF models run with llama.cpp's llama-server. Transformers models run with shared/runtime/Serve-Transformers.py in your Python environment (torch and transformers)."),
+                card(row(heading("Runtimes", 18), spacer(), runtime_art), muted("GGUF models run with llama.cpp's llama-server. Transformers models run with shared/runtime/Serve-Transformers.py in your Python environment (torch and transformers)."),
                      runtime_list, row(button("Save setup", lambda: save_setup(), primary=True))), spacing=14)
 
     model_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
@@ -78,7 +79,7 @@ def build(window):
     form = card(heading("Connection", 18), form_list, row(button("Save", lambda: save_connection(), primary=True), button("Check models", lambda: run_check(connections.MODELS)),
                                                          button("Check chat", lambda: run_check(connections.CHAT)), spacer(), button("Remove", lambda: remove_connection(), destructive=True)),
                 checks_box)
-    connections_view = box(row(heading("Saved connections", 18), spacer(), button("New connection", lambda: edit(None))), connection_list, form, spacing=12)
+    connections_view = box(row(heading("Saved connections", 18), spacer(), Pose("models.connections", 96), button("New connection", lambda: edit(None))), connection_list, form, spacing=12)
 
     outer = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
     outer.add_titled(box(model_switcher, model_stack, spacing=12), "models", "Models")

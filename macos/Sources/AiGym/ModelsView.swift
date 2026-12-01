@@ -105,7 +105,7 @@ struct ModelsView: View {
                 Toggle("Include common model folders (Hugging Face cache, Ollama, llama.cpp cache and Unsloth)", isOn: $includeCommon)
             }
             Card {
-                Heading("Runtimes")
+                HStack { Heading("Runtimes"); Spacer(); Pose(moment: "runtime.setup", width: 117) }
                 Muted("GGUF models run with llama.cpp's llama-server (brew install llama.cpp). Transformers models run with Serve-Transformers.py in your Python environment (torch and transformers).")
                 TextField("llama-server path (empty: find it on PATH or in Homebrew)", text: $llama)
                 TextField("Python for Transformers models (empty: active environment or python3)", text: $python)
@@ -116,7 +116,7 @@ struct ModelsView: View {
 
     var connectionsView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Heading("Saved connections"); Button("New connection") { edit(nil) } }
+            HStack { Heading("Saved connections"); Spacer(); Pose(moment: "models.connections", width: 96); Button("New connection") { edit(nil) } }
             ForEach(connections) { c in
                 Button { edit(c) } label: {
                     HStack {

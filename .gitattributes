@@ -11,3 +11,4 @@
 shared/fixtures/** -text
 # Shell scripts run on macOS and Linux.
 *.sh text eol=lf
+*.icns binary

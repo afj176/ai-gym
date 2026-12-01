@@ -95,6 +95,6 @@ enum WorkflowChecks {
         let e = Training.evidence(folder.lastPathComponent)
         check(e.metrics.map(\.step) == [1, 2] && e.metrics.map(\.loss) == [1.9, 1.5] && e.validations.map(\.loss) == [1.7], "loss points keep the last value per step")
         check(Training.resumable(folder.lastPathComponent) && Training.listRuns().first?.shownState == "Paused", "an interrupted run shows Paused and can resume")
-        check(Brand.palettes.count == 5 && Brand.poses.count == 20 && FileManager.default.fileExists(atPath: Brand.momentURL("training.state.Interrupted").path), "palettes and Scope poses load from shared/brand")
+        check(Brand.palettes.count == 5 && Brand.poses.count == 30 && FileManager.default.fileExists(atPath: Brand.momentURL("training.state.Interrupted").path), "palettes and Scope poses load from shared/brand")
     }
 }

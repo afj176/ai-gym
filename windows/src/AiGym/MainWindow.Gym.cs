@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         var export = Button("Export training bundle", (_, _) => { }, true);
         var exportReason = Muted("", 12);
         var exportResult = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
-        var celebrate = Mascot("19-finish", 96);
+        var celebrate = Mascot("23-hold-card-up", 96);
         celebrate.Visibility = Visibility.Collapsed;
         var exportRow = new Grid { ColumnSpacing = 16 };
         exportRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -270,7 +270,7 @@ public sealed partial class MainWindow
             catch (Exception e)
             {
                 notify(e.Message, InfoBarSeverity.Error);
-                PlayMascot(empty.Art, "05-hang-below");
+                PlayMascot(empty.Art, e is InvalidDataException ? "28-flag-sample" : "05-hang-below");
             }
         }
 
@@ -320,7 +320,7 @@ public sealed partial class MainWindow
                 catch (Exception error) { notify("Bundle exported, but it could not be added to recent choices: " + error.Message, InfoBarSeverity.Warning); }
                 exportResult.Visibility = Visibility.Visible;
                 celebrate.Visibility = Visibility.Visible;
-                PlayMascot(celebrate, "19-finish", animate: true);
+                PlayMascot(celebrate, "23-hold-card-up", animate: true);
                 notify("Training bundle exported. Use this folder as the reviewed bundle in Training lab.", InfoBarSeverity.Success);
             }
             catch (Exception e) { notify(e.Message, InfoBarSeverity.Error); }

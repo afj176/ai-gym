@@ -1,6 +1,6 @@
 # Third-party notices
 
-The website uses Manrope under the SIL Open Font License 1.1. Its license is included in licenses/LICENSE-Manrope.txt in application releases and windows/licenses/LICENSE-Manrope.txt in source. Each app uses its platform's system fonts for native controls.
+The website uses Inter, JetBrains Mono and Space Grotesk under the SIL Open Font License 1.1, loaded from Google Fonts. Each app uses its platform's system fonts for native controls. Windows releases still carry licenses/LICENSE-Manrope.txt (windows/licenses/LICENSE-Manrope.txt in source) for Manrope, the font the earlier website used.
 
 The Windows app uses Microsoft .NET and the Windows App SDK. Their license and third-party notices remain in the release payload. The Windows packages include the llama.cpp CPU serving runtime under the MIT license, included alongside the binary in `model-runtime/llama.cpp/`. Managed Vulkan and NVIDIA CUDA builds come from the official llama.cpp releases on demand. Model weights retain their own licenses and are configured separately.
 

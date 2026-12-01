@@ -131,6 +131,8 @@ def build(window):
     cancel_check = button("Cancel")
     cancel_check.set_visible(False)
     check_progress = muted("")
+    check_art = Pose("training.checking", 117)
+    check_art.set_visible(False)
 
     def labeled(label: str, *widgets: Gtk.Widget) -> Gtk.Box:
         return box(Gtk.Label(label=label, xalign=0), row(*widgets), spacing=4)
@@ -144,7 +146,7 @@ def build(window):
     recipe.set_size_request(320, -1)
     recipe.set_valign(Gtk.Align.START)
     inputs.set_hexpand(True)
-    configure = box(row(inputs, recipe, spacing=16), row(check_button, cancel_check, check_progress), spacing=14)
+    configure = box(row(inputs, recipe, spacing=16), row(check_button, cancel_check, check_progress, spacer(), check_art), spacing=14)
 
     # ---- Run ----
     state_art = Pose("training.state.other", 84)
@@ -314,6 +316,7 @@ def build(window):
             return
         state["busy"] = "check"
         check_cancel.clear()
+        check_art.set_visible(True)
         update_actions()
 
         def status(value: dict) -> None:
@@ -330,6 +333,7 @@ def build(window):
 
         def done(run_id: str) -> None:
             state["busy"] = None
+            check_art.set_visible(False)
             check_progress.set_text("")
             notice.show("Setup checks passed. Review the run plan, then choose Start training.", "success")
             open_run(run_id)
@@ -337,6 +341,7 @@ def build(window):
 
         def failed(error) -> None:
             state["busy"] = None
+            check_art.set_visible(False)
             check_progress.set_text("")
             notice.show(str(error), "error")
             update_actions()

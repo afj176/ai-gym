@@ -137,7 +137,7 @@ struct DatasetsView: View {
             notice = Notice(text: "Imported \(data.examples.count) examples from \(url.lastPathComponent). Review them before approving export.", tone: .success)
             model.changed()
         }, failed: { error in
-            emptyMoment = "error"
+            emptyMoment = error is DatasetError ? "datasets.issues" : "error"
             notice = Notice(text: describe(error), tone: .error)
         })
     }

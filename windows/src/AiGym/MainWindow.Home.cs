@@ -137,7 +137,7 @@ public sealed partial class MainWindow
                 detail.Text = "Use a reviewed bundle to train a local LoRA adapter.";
                 action.Content = "Open Training lab";
                 nextRoute = "Training";
-                PlayMascot(art, "11-tune-dial");
+                PlayMascot(art, "24-step-onto-card");
             }
         }
         refreshGymHome = Refresh;

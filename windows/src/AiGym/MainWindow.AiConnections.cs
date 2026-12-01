@@ -133,7 +133,9 @@ public sealed partial class MainWindow
         var editor=VerticalScroll(Stack(editHeading,Text("A connection points to a local server. Its process is managed separately.",13),fields,dirtyNotice,editStatus,ScrollTools(mutations)));
         var capabilityPanel=VerticalScroll(Stack(contextFact, Text("Independent dated observations of saved settings. Checks send a synthetic prompt only.",12),capabilityRows,checkChoice,ScrollTools(probes),stop,new Expander{Header="Check details",Content=report,HorizontalAlignment=HorizontalAlignment.Stretch},
             Text("Where it is used",15),usedBy,new Expander{Header="Setup help",HorizontalAlignment=HorizontalAlignment.Stretch,Content=Text("Start a compatible local server. Save its loopback URL, check Models, choose an exact model ID and save again. Then check the capability you need. Removing a connection never stops its server or deletes weights.",13)}));
-        var inventory=Stack(Display(Text("Saved connections",17)),list,Button("New connection",(_,_)=>{Refresh(null);ShowChecks();Edited();}));
+        var connectionsArt=ScopePose("21-peek-around-right",96);connectionsArt.HorizontalAlignment=HorizontalAlignment.Right;connectionsArt.VerticalAlignment=VerticalAlignment.Center;connectionsArt.Margin=new Thickness(0,-10,0,-10);
+        var inventoryTitle=Display(Text("Saved connections",17));inventoryTitle.VerticalAlignment=VerticalAlignment.Center;
+        var inventory=Stack(new Grid{Children={inventoryTitle,connectionsArt}},list,Button("New connection",(_,_)=>{Refresh(null);ShowChecks();Edited();}));
         var content=InspectorLayout(editor,capabilityPanel,"Checks & observations");
         var layout=new Grid{ColumnSpacing=16,RowSpacing=12};layout.ColumnDefinitions.Add(new(){Width=new GridLength(240)});layout.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});layout.RowDefinitions.Add(new(){Height=GridLength.Auto});layout.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         layout.Children.Add(inventory);layout.Children.Add(content);

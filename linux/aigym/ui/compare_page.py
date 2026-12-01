@@ -7,7 +7,7 @@ import threading
 from gi.repository import Gtk
 
 from .. import compare, connections, datasets, store
-from .common import (Notice, box, button, card, clear, dropdown, empty_state, eyebrow, heading, muted, on_main, page,
+from .common import (Notice, Pose, box, button, card, clear, dropdown, empty_state, eyebrow, heading, muted, on_main, page,
                      pill, row, run_async, set_dropdown, spacer, state_tone, tile)
 
 
@@ -41,7 +41,9 @@ def build(window):
     for t in (a_tile, b_tile, la_tile, lb_tile):
         t.set_hexpand(True)
     rows_box = box(spacing=12)
-    detail = card(row(title, spacer(), state_box), qualification, tiles, rows_box)
+    title.set_hexpand(True)
+    result_art = Pose("compare.result", 84)
+    detail = card(row(result_art, title, spacer(), state_box), qualification, tiles, rows_box)
     empty, empty_art, _t, _b = empty_state("compare.empty", "No comparison open", "Run a comparison, or open retained evidence from the list above. Nothing is shown until responses are actually observed.")
     empty_card = card(empty)
     content = box(notice, setup, saved_card, detail, empty_card, spacing=14)
@@ -135,6 +137,7 @@ def build(window):
         state["running"] = cancel
         run_button.set_sensitive(False)
         cancel_button.set_visible(True)
+        empty_art.set_moment("compare.running")
 
         def tick(message: str, evidence) -> None:
             on_main(lambda: (progress.set_text(message), show(evidence), window.set_status("Comparing · " + message)))

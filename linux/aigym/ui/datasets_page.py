@@ -180,7 +180,7 @@ def build(window):
 
         def failed(error) -> None:
             notice.show(str(error), "error")
-            empty_art.set_moment("error")
+            empty_art.set_moment("datasets.issues" if isinstance(error, datasets.DatasetError) else "error")
         run_async(work, done, failed)
 
     def choose_file() -> None:

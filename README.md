@@ -138,5 +138,5 @@ official PyTorch, AMD and PyPI package indexes. No telemetry.
 
 ## License
 
-[MIT](LICENSE). Manrope is used under the SIL Open Font License 1.1; see
+[MIT](LICENSE). Fonts and bundled runtimes keep their own licenses; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

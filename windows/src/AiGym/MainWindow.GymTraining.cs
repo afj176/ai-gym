@@ -204,7 +204,7 @@ public sealed partial class MainWindow
         var evidence = TwoPane(Stack(chartCard, chartEmpty), Stack(activityCard, detailsCard), 5, 3, 770);
         evidence.Margin = new Thickness(0, 45, 0, 0);
 
-        var empty = EmptyState("10-ready-set", "No training runs yet", "Fill in the inputs, then choose Check setup. A prepared run can be started, stopped at a checkpoint and resumed later.");
+        var empty = EmptyState("11-tune-dial", "No training runs yet", "Fill in the inputs, then choose Check setup. A prepared run can be started, stopped at a checkpoint and resumed later.");
         var actions = new ScrollViewer
         {
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { start, serve, stop, cancelServe } },
@@ -236,14 +236,21 @@ public sealed partial class MainWindow
         resultBanner.Children.Add(resultCopy);
         resultBanner.Children.Add(resultArt);
         var resultCard = Stack(Surface(resultBanner, "GymTintBrush", 12, 16), CardFrame(resultFolder));
-        var preflight = TwoPane(CardFrame(Stack(Heading("Readiness checks", 20), checks, checkProgress,
+        var checkArt = ScopePose("25-check-gpu-fit", 117);
+        checkArt.HorizontalAlignment = HorizontalAlignment.Right;
+        checkArt.VerticalAlignment = VerticalAlignment.Top;
+        checkArt.Margin = new Thickness(0, -6, 0, 0);
+        var checkCopy = Stack(Heading("Readiness checks", 20), checks);
+        checkCopy.Margin = new Thickness(0, 0, 124, 0);
+        var checkList = new Grid { MinHeight = 78, Children = { checkCopy, checkArt } };
+        var preflight = TwoPane(CardFrame(Stack(checkList, checkProgress,
             Toolbar(Button("Edit inputs", (_, _) => Go(ConfigureView)), recheck, startPrepared, cancelCheck))),
             CardFrame(Stack(Heading("Run plan", 20), plan, Muted("The base weights stay intact. Checkpoints and evidence are saved locally."))), 5, 3, 770);
 
         static string StatePose(string state) => state switch
         {
             "Ready" => "10-ready-set", "Interrupted" => "14-pause", "Resuming" => "15-resume",
-            "Training" or "Starting" => "12-monitor-loss", "Completed" => "19-finish", "Error" => "05-hang-below",
+            "Training" => "12-monitor-loss", "Starting" => "22-brace-card-side", "Completed" => "19-finish", "Error" => "05-hang-below",
             _ => "13-checkpoint"
         };
         string RunFolder(Guid id) => LocalTraining.DirectoryFor(Store.Root, id);
@@ -487,6 +494,7 @@ public sealed partial class MainWindow
             checks.Children.Add(Label(bundleReady ? "Training bundle selected" : "Choose an exported training bundle."));
             plan.Text = recipe.Text + " · " + device.SelectedItem;
             checkProgress.Text = "";
+            PlayMascot(checkArt, "25-check-gpu-fit");
             if (!baseReady || !bundleReady)
             {
                 checkProgress.Text = "Edit the inputs and recheck.";
@@ -508,9 +516,16 @@ public sealed partial class MainWindow
                 bool soleDevice = gpu != null && trainingGpus.Count(candidate => ManagedPythonRuntime.Backend(candidate) ==
                     ManagedPythonRuntime.Backend(gpu)) == 1;
                 var compute = await PreparePythonCompute(gpuWanted, gpu, soleDevice, python.Text,
-                    training: true, packed: false, message => Report(message, null, null), ct);
+                    training: true, packed: false, message =>
+                    {
+                        // Scope fits the runtime while the managed Python environment is prepared or installed.
+                        if (message.Contains("Preparing", StringComparison.Ordinal) || message.Contains("Install", StringComparison.OrdinalIgnoreCase))
+                            DispatcherQueue.TryEnqueue(() => PlayMascot(checkArt, "26-install-runtime", animate: true));
+                        Report(message, null, null);
+                    }, ct);
                 var spec = draft with { Device = compute.Device, DeviceName = compute.Gpu ? compute.DeviceName : null };
                 pythonCheck.Text = "Verified Python runtime · " + compute.DeviceName;
+                PlayMascot(checkArt, "25-check-gpu-fit");
                 plan.Text = $"{draft.Steps:N0} optimizer steps · {draft.SequenceLength:N0} tokens · rank {draft.Rank} · {compute.DeviceName}";
                 running = id;
                 UpdateActions();

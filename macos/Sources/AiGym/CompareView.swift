@@ -79,7 +79,7 @@ struct CompareView: View {
         let pairs = item.pairs
         let base = pairs.map(\.0), cand = pairs.compactMap(\.1)
         Card {
-            HStack { Heading("\(a) vs \(b)", size: 20); Pill(item.state, color: gym.tone(item.state)) }
+            HStack { Pose(moment: "compare.result", width: 84); Heading("\(a) vs \(b)", size: 20); Pill(item.state, color: gym.tone(item.state)) }
             Muted(item.data["Qualification"]?.string ?? Compare.qualification, small: true)
             HStack {
                 Tile(caption: "Baseline exact matches", value: "\(base.filter { $0["ExactMatch"]?.bool == true }.count) of \(base.count)")
@@ -135,6 +135,7 @@ struct CompareView: View {
         guard a.id != b.id else { notice = Notice(text: "Choose two different connections.", tone: .warn); return }
         let cancel = Cancellation()
         running = cancel
+        emptyMoment = "compare.running"
         runInBackground({ try Compare.run(data, baseline: a, candidate: b, cancelled: cancel) { message, item in
             Task { @MainActor in progress = message; open = item; model.status = "Comparing · " + message }
         } }, done: { item in

@@ -290,6 +290,7 @@ The file is an array of `{"Id","Name","Endpoint","Model","ManagedCapability":nul
 
 ## Scope
 
-- **Poses**: `brand/scope.json` names every pose and the moments it marks, such as `datasets.empty`, `training.state.Interrupted` and `home.welcome`. Each client shows the pose for the moment, never a different one.
+- **Poses**: `brand/scope.json` names all 30 poses and the moments each one marks, such as `datasets.empty`, `training.state.Interrupted` and `home.welcome`. Each client shows the pose for the moment, never a different one. A client without the feature behind a moment (for example `models.downloading` outside Windows) simply never shows it.
+- **Installer moments**: moments that start with `installer.` are shown by the Windows installer's wizard pages, not by the apps.
 - **Pose images**: 1536×1024 with transparent backgrounds, shown at a 3:2 ratio.
 - **`scope-icon.png`**: the 256 px app mark, shown beside the "AI Gym" title.

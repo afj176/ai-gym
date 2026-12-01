@@ -67,6 +67,30 @@ def main() -> None:
     for pose in set(moments.values()):
         if pose not in poses:
             problems.append(f"moment refers to unknown pose {pose}")
+    # Every pose earns its place: each one marks a moment and is shown somewhere in the Windows app.
+    windows_source = "".join(f.read_text(encoding="utf-8") for f in APP.glob("*.cs") if f.name != "MainWindow.Brand.cs")
+    for entry in scope["poses"]:
+        if not any(not m.startswith("installer.") for m in entry["moments"]):
+            problems.append(f"pose {entry['file']} marks no moment in the app")
+        if f'"{entry["file"]}"' not in windows_source:
+            problems.append(f"pose {entry['file']} is never shown by the Windows app")
+    for pose in set(re.findall(r'"([0-9]{2}-[a-z-]+)"', windows_source)) - set(poses):
+        problems.append(f"the Windows app shows unknown pose {pose}")
+    # macOS and Linux name moments, not files; every moment they name must exist.
+    named = set()
+    for folder, suffix in ((REPO / "linux" / "aigym", "*.py"), (REPO / "macos" / "Sources", "*.swift")):
+        for source in folder.rglob(suffix):
+            named.update(re.findall(r'"((?:home|datasets|training|compare|lab|models|appearance|runtime)\.[A-Za-z.-]+)"', source.read_text(encoding="utf-8")))
+    known_prefixes = ("home.latest.", "training.state.")
+    for moment in sorted(named):
+        if moment.rsplit(".", 1)[-1] in ("json", "jsonl", "log", "py", "txt"):
+            continue
+        if moment not in moments and not moment.endswith(".") and not (moment.startswith(known_prefixes) and moment.rsplit(".", 1)[0] + ".other" in moments):
+            problems.append(f"macOS or Linux names unknown moment {moment}")
+    # The installer's pose per wizard page comes from the installer. moments.
+    for moment in ("welcome", "choose-folder", "ready", "preparing", "installing", "installing.copying", "installing.finishing", "finished"):
+        if "installer." + moment not in moments:
+            problems.append(f"missing installer moment installer.{moment}")
     if problems:
         raise SystemExit("\n".join("FAIL " + p for p in problems))
     print(f"PASS {len(palettes['palettes'])} palettes and {len(poses)} Scope poses match the Windows reference")

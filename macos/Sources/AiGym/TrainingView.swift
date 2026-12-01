@@ -92,6 +92,8 @@ struct TrainingView: View {
                 Button("Check setup") { checkSetup() }.buttonStyle(.borderedProminent).disabled(busy != nil)
                 if busy == "check" { Button("Cancel") { model.training.stop() } }
                 Muted(checkProgress)
+                Spacer()
+                if busy == "check" { Pose(moment: "training.checking", width: 117) }
             }
         }
     }

@@ -78,19 +78,22 @@ public sealed partial class MainWindow
         examplePicker.SelectionChanged += (_, _) => showExample?.Invoke(examplePicker.SelectedIndex);
         var pathHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var qualification = Muted(CompareQualification, 12);
+        var resultArt = ScopePose("30-first-token", 84);
+        resultArt.VerticalAlignment = resultTitle.VerticalAlignment = VerticalAlignment.Center;
         var results = new StackPanel
         {
             Spacing = 14,
-            Children = { Row(statePill, resultTitle), TwoPane(promptList, examples, 2, 5, 740),
+            Children = { Row(resultArt, statePill, resultTitle), TwoPane(promptList, examples, 2, 5, 740),
                 new Expander { Header = "Comparison measurements and evidence", HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Stack(tiles, chartCard, qualification, pathHost) } }
         };
         var empty = EmptyState("16-compare", "No comparison open", "Run a comparison, or open retained evidence from the list above. Nothing is shown until responses are actually observed.");
+        string emptyPose = "16-compare";
         var plainNotify = notify;
         notify = (message, severity) =>
         {
             plainNotify(message, severity);
-            if (severity == InfoBarSeverity.Error) PlayMascot(empty.Art, "05-hang-below");
+            if (severity == InfoBarSeverity.Error) PlayMascot(empty.Art, emptyPose = "05-hang-below");
         };
         var evidence = StepCard("Step 2", "Read the evidence", "Responses and observed client latency for each held-out example. Exact matches are not a general quality score.", saved, results, empty.View);
         results.Visibility = Visibility.Collapsed;
@@ -346,6 +349,7 @@ public sealed partial class MainWindow
             bool completed = false;
             string? written = null;
             comparing = true;
+            PlayMascot(empty.Art, emptyPose = "29-measure-context", animate: true);
             await GymRun(notify, async ct =>
             {
                 if (baseline.SelectedItem is not AiEndpointProfile a || candidate.SelectedItem is not AiEndpointProfile b || datasets.SelectedItem is not GymDataset data) throw new ArgumentException("Choose two models and a dataset.");
@@ -402,6 +406,7 @@ public sealed partial class MainWindow
                 }
             });
             comparing = false;
+            if (emptyPose == "29-measure-context") PlayMascot(empty.Art, emptyPose = "16-compare");
             progress.Visibility = Visibility.Collapsed;
             if (completed) { progressText.Visibility = Visibility.Collapsed; notify("Comparison completed. Both sets of responses are saved with the evidence file below.", InfoBarSeverity.Success); }
             SafeRefresh();
