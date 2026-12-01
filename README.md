@@ -4,7 +4,7 @@
 
 # AI Gym
 
-**Practice makes possibility.** A native app for Windows, macOS and Linux for practising with local AI:
+**Practice makes possibility.** A native app for Windows, macOS and Linux for practicing with local AI:
 shape a dataset, train a LoRA adapter, compare held-out answers, and keep the evidence.
 
 [Website](https://ai-gym.site) · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Build from source](#build-from-source)
@@ -107,9 +107,8 @@ your desktop keyring.
 | Linux | `$XDG_DATA_HOME/AiGym` (usually `~/.local/share/AiGym`) |
 
 Set `AIGYM_DATA_HOME` to use another folder. If a file named `portable.flag` sits next to the app, the
-`data` folder beside it is used instead. API keys you choose to remember stay out of the profile files:
-Windows encrypts them with DPAPI for your account, macOS keeps them in the Keychain and Linux in the
-desktop keyring.
+`data` folder beside it is used instead. API keys you choose to remember are protected: Windows
+encrypts them with DPAPI for your account, macOS keeps them in the Keychain and Linux in the desktop keyring.
 
 ## Build from source
 

@@ -86,7 +86,7 @@ def build(window):
     outer_switcher = Gtk.StackSwitcher(stack=outer, halign=Gtk.Align.START)
     content = box(notice, outer_switcher, outer, spacing=14)
 
-    # ---- behaviour ----
+    # ---- behavior ----
     def fill_models() -> None:
         text = search.get_text().strip().lower()
         shown = [m for m in state["models"] if not text or text in m.name.lower() or text in m.format.lower()]
