@@ -1,0 +1,56 @@
+# Publishes a release when a labeled pull request merges to main.
+# Label the PR version:patch, version:minor or version:major. On merge this takes the newest
+# release (for example 1.8.8), raises that part of the number (1.8.9, 1.9.0 or 2.0.0) and starts
+# the Release workflow with it. A PR with no version label merges without a release.
+# The website always points at the newest release, so its download links follow automatically.
+name: Version
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write   # creates the release tag
+  actions: write    # starts the Release workflow
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.pull_request.merged == true && (
+      contains(github.event.pull_request.labels.*.name, 'version:patch') ||
+      contains(github.event.pull_request.labels.*.name, 'version:minor') ||
+      contains(github.event.pull_request.labels.*.name, 'version:major'))
+    runs-on: ubuntu-latest
+    steps:
+      # No checkout: this job only reads release numbers and starts the Release workflow.
+      - name: Work out the next version and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        run: |
+          # The largest of several labels wins.
+          part=patch
+          case " $LABELS " in *" version:minor "*) part=minor ;; esac
+          case " $LABELS " in *" version:major "*) part=major ;; esac
+          # Newest version among published releases and tags, so a release still being built is counted.
+          latest=$( { gh api "repos/$GH_REPO/tags" --paginate -q '.[].name'; gh api "repos/$GH_REPO/releases" --paginate -q '.[].tag_name'; } \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+          latest=${latest:-0.0.0}
+          major=${latest%%.*}; rest=${latest#*.}; minor=${rest%%.*}; patch=${rest#*.}
+          case "$part" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+          next="$major.$minor.$patch"
+          echo "Latest release $latest, label version:$part, releasing $next"
+          # Tag the merge commit first so the next merge counts this version even while it is building.
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/v$next" -f sha="${{ github.event.pull_request.merge_commit_sha }}" >/dev/null
+          gh workflow run release.yml --ref "v$next" -f version="$next"
+          echo "Started the Release workflow for $next" >> "$GITHUB_STEP_SUMMARY"
