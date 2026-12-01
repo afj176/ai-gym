@@ -1,0 +1,91 @@
+{
+  "Id": "00000000-0000-4000-8000-000000000002",
+  "Name": "input",
+  "Imported": "2026-12-01T09:30:00.1234567+00:00",
+  "SourceHash": "C1E2DF021731289E2B2281D555996CB738C52417EF2EEE7D4E4A316A57124069",
+  "Examples": [
+    {
+      "entity": "caf\u00E9-na\u00EFve",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer briefly."
+        },
+        {
+          "role": "user",
+          "content": "Quote \u0022this\u0022 and a back\\slash?"
+        },
+        {
+          "role": "assistant",
+          "content": "Sure: \u003Cb\u003E\u0026\u003C/b\u003E \u0027quoted\u0027 \u002B \u0060ticks\u0060"
+        }
+      ]
+    },
+    {
+      "entity": "\u6771\u4EAC",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Tabs\tand\nnewlines\r\nhere"
+        },
+        {
+          "role": "assistant",
+          "content": "Control \u0001 char and DEL \u007F"
+        }
+      ]
+    },
+    {
+      "entity": "emoji-\uD83D\uDE42",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Emoji \uD83D\uDE42\uD83D\uDC4D\uD83C\uDFFD and line sep \u2028 para \u2029"
+        },
+        {
+          "role": "assistant",
+          "content": "Non-BMP \uD834\uDD1E and \u00FC"
+        }
+      ]
+    },
+    {
+      "entity": "plain",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello"
+        },
+        {
+          "role": "assistant",
+          "content": "Hi"
+        }
+      ]
+    },
+    {
+      "entity": "plain",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello again"
+        },
+        {
+          "role": "assistant",
+          "content": "Hi again"
+        }
+      ]
+    },
+    {
+      "entity": "\u00FCmlaut",
+      "messages": [
+        {
+          "role": "user",
+          "content": "\u00C4 \u00D6 \u00DC \u00DF \u20AC"
+        },
+        {
+          "role": "assistant",
+          "content": "\u00A3 \u00A5 \u00A9 \u00AE"
+        }
+      ]
+    }
+  ],
+  "ContentHash": "6B4DE1E5F424B6A2C7F79740EF516DD265A7474966A702DD93E4AA5469190D48"
+}

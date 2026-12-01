@@ -1,0 +1,5 @@
+# Contract checks for the macOS core on Linux (the SwiftUI app itself needs a Mac):
+#   docker build -t aigym-swift -f macos/Containerfile macos
+#   docker run --rm -v "$PWD:/src" -w /src/macos aigym-swift swift run AiGymChecks /src
+FROM swift:6.1
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*

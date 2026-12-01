@@ -1,0 +1,607 @@
+{
+  "Id": "00000000-0000-4000-8000-000000000004",
+  "Name": "input",
+  "Imported": "2026-12-01T09:30:00.1234567+00:00",
+  "SourceHash": "1AA480F4CD9AB3DD6CF111068A831D7239E628F0F4EB1F879516A8BA379046FC",
+  "Examples": [
+    {
+      "entity": "customer-00",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 0"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 0"
+        }
+      ]
+    },
+    {
+      "entity": "customer-01",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 1"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 1"
+        }
+      ]
+    },
+    {
+      "entity": "customer-02",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 2"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 2"
+        }
+      ]
+    },
+    {
+      "entity": "customer-03",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 3"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 3"
+        }
+      ]
+    },
+    {
+      "entity": "customer-04",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 4"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 4"
+        }
+      ]
+    },
+    {
+      "entity": "customer-05",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 5"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 5"
+        }
+      ]
+    },
+    {
+      "entity": "customer-06",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 6"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 6"
+        }
+      ]
+    },
+    {
+      "entity": "customer-07",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 7"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 7"
+        }
+      ]
+    },
+    {
+      "entity": "customer-08",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 8"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 8"
+        }
+      ]
+    },
+    {
+      "entity": "customer-09",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 9"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 9"
+        }
+      ]
+    },
+    {
+      "entity": "customer-10",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 10"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 10"
+        }
+      ]
+    },
+    {
+      "entity": "customer-11",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 11"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 11"
+        }
+      ]
+    },
+    {
+      "entity": "customer-12",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 12"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 12"
+        }
+      ]
+    },
+    {
+      "entity": "customer-13",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 13"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 13"
+        }
+      ]
+    },
+    {
+      "entity": "customer-14",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 14"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 14"
+        }
+      ]
+    },
+    {
+      "entity": "customer-15",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 15"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 15"
+        }
+      ]
+    },
+    {
+      "entity": "customer-16",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 16"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 16"
+        }
+      ]
+    },
+    {
+      "entity": "customer-17",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 17"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 17"
+        }
+      ]
+    },
+    {
+      "entity": "customer-18",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 18"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 18"
+        }
+      ]
+    },
+    {
+      "entity": "customer-19",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 19"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 19"
+        }
+      ]
+    },
+    {
+      "entity": "customer-20",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 20"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 20"
+        }
+      ]
+    },
+    {
+      "entity": "customer-21",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 21"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 21"
+        }
+      ]
+    },
+    {
+      "entity": "customer-22",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 22"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 22"
+        }
+      ]
+    },
+    {
+      "entity": "customer-00",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 23"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 23"
+        }
+      ]
+    },
+    {
+      "entity": "customer-01",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 24"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 24"
+        }
+      ]
+    },
+    {
+      "entity": "customer-02",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 25"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 25"
+        }
+      ]
+    },
+    {
+      "entity": "customer-03",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 26"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 26"
+        }
+      ]
+    },
+    {
+      "entity": "customer-04",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 27"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 27"
+        }
+      ]
+    },
+    {
+      "entity": "customer-05",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 28"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 28"
+        }
+      ]
+    },
+    {
+      "entity": "customer-06",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 29"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 29"
+        }
+      ]
+    },
+    {
+      "entity": "customer-07",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 30"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 30"
+        }
+      ]
+    },
+    {
+      "entity": "customer-08",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 31"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 31"
+        }
+      ]
+    },
+    {
+      "entity": "customer-09",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 32"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 32"
+        }
+      ]
+    },
+    {
+      "entity": "customer-10",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 33"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 33"
+        }
+      ]
+    },
+    {
+      "entity": "customer-11",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 34"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 34"
+        }
+      ]
+    },
+    {
+      "entity": "customer-12",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 35"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 35"
+        }
+      ]
+    },
+    {
+      "entity": "customer-13",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 36"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 36"
+        }
+      ]
+    },
+    {
+      "entity": "customer-14",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 37"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 37"
+        }
+      ]
+    },
+    {
+      "entity": "customer-15",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 38"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 38"
+        }
+      ]
+    },
+    {
+      "entity": "customer-16",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 39"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 39"
+        }
+      ]
+    },
+    {
+      "entity": "customer-17",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 40"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 40"
+        }
+      ]
+    },
+    {
+      "entity": "customer-18",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 41"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 41"
+        }
+      ]
+    },
+    {
+      "entity": "customer-19",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 42"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 42"
+        }
+      ]
+    },
+    {
+      "entity": "customer-20",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 43"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 43"
+        }
+      ]
+    },
+    {
+      "entity": "customer-21",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 44"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 44"
+        }
+      ]
+    },
+    {
+      "entity": "customer-22",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Ticket 45"
+        },
+        {
+          "role": "assistant",
+          "content": "Resolved 45"
+        }
+      ]
+    }
+  ],
+  "ContentHash": "B80B9F6A6EC0D0D31A594FF8350103398A4FD01D07E2B319E5D80A2E56358DF3"
+}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "Scope",
+  "description": "AI Gym's mascot: a friendly oscilloscope. Every client shows the same pose at the same moment.",
+  "icon": "scope-icon.png",
+  "aspect": [3, 2],
+  "poses": [
+    { "file": "01-peek-over", "moments": ["training.chart"] },
+    { "file": "02-lean-left", "moments": ["models.no-matches"] },
+    { "file": "03-look-up", "moments": ["models.search-empty"] },
+    { "file": "04-sit-on-tab", "moments": ["appearance.header"] },
+    { "file": "05-hang-below", "moments": ["error", "training.state.Error"] },
+    { "file": "06-tap-next", "moments": ["models.downloads-empty"] },
+    { "file": "07-drop-example", "moments": ["datasets.empty", "datasets.imported"] },
+    { "file": "08-sort-samples", "moments": ["datasets.choose"] },
+    { "file": "09-inspect-sample", "moments": ["lab.empty"] },
+    { "file": "10-ready-set", "moments": ["training.empty", "training.state.Ready", "home.latest.Ready"] },
+    { "file": "11-tune-dial", "moments": ["home.set-up-run"] },
+    { "file": "12-monitor-loss", "moments": ["training.state.Training", "training.state.Starting", "home.latest.Training"] },
+    { "file": "13-checkpoint", "moments": ["training.state.other", "home.latest.other"] },
+    { "file": "14-pause", "moments": ["training.state.Interrupted"] },
+    { "file": "15-resume", "moments": ["training.state.Resuming", "home.latest.Interrupted"] },
+    { "file": "16-compare", "moments": ["compare.empty"] },
+    { "file": "17-connect", "moments": ["models.serving-empty"] },
+    { "file": "18-review-plan", "moments": ["lab.review-step"] },
+    { "file": "19-finish", "moments": ["datasets.exported", "lab.done", "training.result", "training.state.Completed", "home.latest.Completed"] },
+    { "file": "20-welcome", "moments": ["home.welcome"] }
+  ]
+}

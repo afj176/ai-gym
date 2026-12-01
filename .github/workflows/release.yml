@@ -18,7 +18,7 @@ permissions:
 
 env:
   APP: AiGym
-  ISS: packaging/AiGym.iss
+  ISS: windows/packaging/AiGym.iss
 
 jobs:
   build:
@@ -49,7 +49,7 @@ jobs:
 
       - name: Publish installer and portable ZIP
         shell: pwsh
-        run: ./scripts/Publish.ps1 -Version ${{ steps.version.outputs.value }} -Installer -InnoCompiler '${{ steps.inno.outputs.path }}'
+        run: ./windows/scripts/Publish.ps1 -Version ${{ steps.version.outputs.value }} -Installer -InnoCompiler '${{ steps.inno.outputs.path }}'
 
       - name: Stage release files
         id: stage
@@ -57,7 +57,7 @@ jobs:
         run: |
           $v = '${{ steps.version.outputs.value }}'
           $out = New-Item -ItemType Directory -Force release
-          $setup = "artifacts/$env:APP-$v-Setup-x64.exe"; $zip = "artifacts/$env:APP-$v-win-x64.zip"
+          $setup = "windows/artifacts/$env:APP-$v-Setup-x64.exe"; $zip = "windows/artifacts/$env:APP-$v-win-x64.zip"
           Copy-Item $setup, $zip $out
           # Stable names for the website's "latest" download links.
           Copy-Item $setup "$out/$env:APP-Setup-x64.exe"; Copy-Item $zip "$out/$env:APP-win-x64.zip"

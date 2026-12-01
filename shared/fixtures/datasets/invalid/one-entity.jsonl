@@ -1,0 +1,2 @@
+{"entity":"solo","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A"}]}
+{"entity":"solo","messages":[{"role":"user","content":"Q2"},{"role":"assistant","content":"A2"}]}

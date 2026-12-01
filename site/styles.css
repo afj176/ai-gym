@@ -6,22 +6,25 @@
 }
 
 :root {
-  --paper: #F4F8F6;
-  --bg: #F4F8F6;
-  --bg-2: #E7F1ED;
+  /* The Studio palette from shared/brand/palettes.json, with Scope's yellow as the glow. */
+  --paper: #F3F4F7;
+  --bg: #F3F4F7;
+  --bg-2: #E9ECF2;
   --surface: #FFFFFF;
-  --surface-2: #EDF4F1;
-  --ink: #102C2B;
-  --muted: #405F5D;
-  --accent: #006B58;
-  --accent-hover: #00574A;
+  --surface-2: #F6F7FB;
+  --ink: #191E2B;
+  --muted: #505A6F;
+  --accent: #354ED2;
+  --accent-hover: #2A3FB0;
   --on-accent: #FFFFFF;
-  --accent-soft: #D6EEE6;
-  --line: rgba(16, 44, 43, 0.12);
-  --glow: rgba(118, 228, 192, 0.35);
-  --shadow: 0 1px 2px rgba(16, 44, 43, 0.06), 0 8px 24px rgba(16, 44, 43, 0.08);
-  --shadow-lift: 0 2px 4px rgba(16, 44, 43, 0.08), 0 16px 40px rgba(16, 44, 43, 0.14);
-  --header: rgba(244, 248, 246, 0.82);
+  --accent-soft: #E9EDFF;
+  --scope: #FDC201;
+  --line: rgba(25, 30, 43, 0.12);
+  --glow: rgba(253, 194, 1, 0.16);
+  --glow-2: rgba(53, 78, 210, 0.10);
+  --shadow: 0 1px 2px rgba(25, 30, 43, 0.06), 0 8px 24px rgba(25, 30, 43, 0.08);
+  --shadow-lift: 0 2px 4px rgba(25, 30, 43, 0.08), 0 16px 40px rgba(25, 30, 43, 0.14);
+  --header: rgba(243, 244, 247, 0.82);
   --radius: 16px;
   --radius-lg: 20px;
   --font: "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -30,21 +33,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0B2020;
-    --bg-2: #0F2A29;
-    --surface: #153332;
-    --surface-2: #11302F;
-    --ink: #F4F8F6;
-    --muted: #B7D2CB;
-    --accent: #76E4C0;
-    --accent-hover: #9BEED3;
-    --on-accent: #0B2020;
-    --accent-soft: rgba(118, 228, 192, 0.14);
-    --line: rgba(183, 210, 203, 0.16);
-    --glow: rgba(118, 228, 192, 0.12);
+    --bg: #11141C;
+    --bg-2: #171B25;
+    --surface: #1C2230;
+    --surface-2: #242C3D;
+    --ink: #F3F5FF;
+    --muted: #B2BDD6;
+    --accent: #A5B3FF;
+    --accent-hover: #C2CCFF;
+    --on-accent: #111638;
+    --accent-soft: #2D365E;
+    --line: rgba(178, 189, 214, 0.16);
+    --glow: rgba(253, 194, 1, 0.07);
+    --glow-2: rgba(165, 179, 255, 0.08);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.28);
     --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.4);
-    --header: rgba(11, 32, 32, 0.8);
+    --header: rgba(17, 20, 28, 0.8);
     color-scheme: dark;
   }
 }
@@ -59,7 +63,7 @@ body {
   color: var(--ink);
   background:
     radial-gradient(1200px 600px at 85% -10%, var(--glow), transparent 60%),
-    radial-gradient(900px 500px at -10% 30%, var(--glow), transparent 60%),
+    radial-gradient(900px 500px at -10% 30%, var(--glow-2), transparent 60%),
     linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
   background-color: var(--bg);
   background-attachment: fixed;
@@ -91,8 +95,9 @@ code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.9em; }
 }
 .top-inner { display: flex; align-items: center; gap: 16px; height: 60px; }
 .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.brand img { height: 30px; width: auto; }
 .brand .brand-mascot { height: 36px; width: 36px; }
+.wordmark { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.brand { text-decoration: none; }
 .top nav { display: flex; gap: 4px; margin-left: auto; }
 .top nav a, .gh {
   color: var(--ink); text-decoration: none; font-weight: 600; font-size: 15px;
@@ -108,7 +113,7 @@ code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.9em; }
 /* Hero */
 .hero { padding: 56px 0 24px; }
 .hero-grid { display: grid; grid-template-columns: auto 1fr; gap: 40px; align-items: center; }
-.spring { width: 220px; height: 220px; filter: drop-shadow(0 18px 30px rgba(0, 107, 88, 0.22)); }
+.scope { width: 260px; height: auto; filter: drop-shadow(0 18px 30px rgba(253, 194, 1, 0.28)); }
 .eyebrow {
   margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--accent);
@@ -124,7 +129,7 @@ h3 { font-size: 1.15rem; font-weight: 700; margin: 14px 0 8px; }
   border-radius: 12px; font-weight: 700; font-size: 16px; text-decoration: none;
   transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
-.btn.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px rgba(0, 107, 88, 0.25); }
+.btn.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px rgba(53, 78, 210, 0.25); }
 .btn.primary:hover { background: var(--accent-hover); color: var(--on-accent); transform: translateY(-1px); }
 .btn.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .btn.secondary:hover { color: var(--ink); transform: translateY(-1px); box-shadow: var(--shadow-lift); }
@@ -139,7 +144,7 @@ h3 { font-size: 1.15rem; font-weight: 700; margin: 14px 0 8px; }
 @media (max-width: 760px) {
   .hero { padding-top: 32px; }
   .hero-grid { grid-template-columns: 1fr; gap: 16px; }
-  .spring { width: 128px; height: 128px; }
+  .scope { width: 150px; }
   .hero-shot { margin-top: 32px; }
   .btn { flex: 1 1 auto; justify-content: center; }
 }
@@ -171,9 +176,17 @@ figcaption { margin-top: 12px; font-size: 15px; color: var(--muted); }
 figcaption strong { color: var(--ink); }
 @media (max-width: 760px) { .gallery { grid-template-columns: 1fr; } }
 
+/* Platforms */
+.platforms { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.platform { background: var(--surface-2); border-radius: 14px; padding: 18px 20px; }
+.platform h3 { margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+.platform p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
+.badge { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.badge.preview { background: color-mix(in srgb, var(--scope) 22%, transparent); color: var(--ink); }
+
 /* Download */
 .download {
-  display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: start;
+  display: grid; grid-template-columns: 1fr; gap: 40px; align-items: start;
   background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 40px;
   box-shadow: var(--shadow);
 }

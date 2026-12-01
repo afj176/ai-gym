@@ -10,15 +10,7 @@ TestResults/
 __pycache__/
 *.pyc
 crash.txt
-# Brand production material: generation prompts, reviews, manifests and duplicates of what the app ships.
-# The app's own copies live in src/*/Assets; the logo kit, characters, graphics and tokens stay here.
-brand-source/
-brand/mascot-art/
-brand/site/
-brand/REVIEW.md
-brand/integration-manifest.json
-brand/inventory-sha256.json
-brand/characters/manifest.json
-brand/logo-kit/handoff.json
-brand/logo-kit/manifest.json
-brand/logo-kit/qa-report.json
+# Client build output and check screenshots
+.build/
+macos/build/
+linux/.shots/

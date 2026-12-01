@@ -1,7 +1,11 @@
 # Third-party notices
 
-The brand wordmark and display headings use Manrope under the SIL Open Font License 1.1. Its license is included in licenses/LICENSE-Manrope.txt in application releases and brand/logo-kit/fonts/LICENSE-Manrope.txt in source. Native controls use Windows system fonts.
+The website uses Manrope under the SIL Open Font License 1.1. Its license is included in licenses/LICENSE-Manrope.txt in application releases and windows/licenses/LICENSE-Manrope.txt in source. Native controls use Windows system fonts.
 
-The application uses Microsoft .NET and Windows App SDK. Their bundled license and third-party notices remain in the release payload. Local model runtimes and model weights are configured separately and retain their own licenses; weights are not bundled.
+The application uses Microsoft .NET and Windows App SDK. Their license and third-party notices remain in the release payload. The Windows packages include the llama.cpp CPU serving runtime under the MIT license, included alongside the binary in `model-runtime/llama.cpp/`. Managed Vulkan and NVIDIA CUDA builds come from the official llama.cpp releases on demand. Model weights retain their own licenses and are configured separately.
+
+The Windows Python bootstrap contains Astral uv under the MIT option of its dual license and CPython from Astral python-build-standalone. The uv license is beside the executable. The CPython archive carries the Python Software Foundation license and bundled notices. Installed Python packages retain their own license metadata.
 
 The Hugging Face logo shown beside model search and downloads is a trademark of Hugging Face, Inc., used only to identify that service.
+
+The macOS client uses Apple's system frameworks (SwiftUI, Swift Charts, AppKit, Security) and bundles no third-party code. The Linux client uses the system's GTK 4, libadwaita and PyGObject (LGPL), which are installed separately and not bundled. On both, llama.cpp and Python packages are installed by you and keep their own licenses.
