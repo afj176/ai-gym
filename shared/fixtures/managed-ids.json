@@ -1,0 +1,20 @@
+[
+  {
+    "Task": "Chat",
+    "Model": "/models/qwen2.5-0.5b",
+    "Adapter": null,
+    "Id": "062e028e-807c-dc25-a12e-a04db7bdcff0"
+  },
+  {
+    "Task": "Chat",
+    "Model": "/home/user/models/tiny.gguf",
+    "Adapter": null,
+    "Id": "05964e54-42e4-e73e-4b02-af3de8a623e5"
+  },
+  {
+    "Task": "Chat",
+    "Model": "/models/base",
+    "Adapter": "/runs/0000/adapter",
+    "Id": "27428bc5-e2eb-2c72-5edf-939dbbac9fc0"
+  }
+]

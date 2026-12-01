@@ -1,187 +1,424 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Gym · Practice makes possibility</title>
-<meta name="description" content="AI Gym is a free Windows app for practising with local AI: review JSONL datasets, train LoRA adapters on your own PC, and compare held-out answers from two models, with every result kept on your PC.">
+<title>AI Gym · Teach a local model. Keep the proof.</title>
+<meta name="description" content="AI Gym is a free, open source app for practicing with local AI: review JSONL datasets, train LoRA adapters on your own computer, and compare held-out answers from two models side by side. For Windows, Mac and Linux.">
 <link rel="canonical" href="https://ai-gym.site/">
-<meta name="theme-color" content="#F4F8F6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0B2020" media="(prefers-color-scheme: dark)">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#10131A">
+<meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI Gym">
-<meta property="og:title" content="AI Gym · Practice makes possibility">
-<meta property="og:description" content="Local AI practice for Windows: datasets, LoRA training and side-by-side model comparisons that stay on your PC.">
+<meta property="og:title" content="AI Gym · Teach a local model. Keep the proof.">
+<meta property="og:description" content="Train LoRA adapters on your own computer, then compare the answers side by side. Free and open source for Windows, Mac and Linux.">
 <meta property="og:url" content="https://ai-gym.site/">
 <meta property="og:image" content="https://ai-gym.site/assets/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Spring the flying squirrel next to the AI Gym Home screen">
+<meta property="og:image:alt" content="AI Gym: Teach a local model. Keep the proof. Scope, a friendly yellow oscilloscope, waves beside the headline.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="AI Gym · Practice makes possibility">
-<meta name="twitter:description" content="Local AI practice for Windows: datasets, LoRA training and side-by-side model comparisons that stay on your PC.">
+<meta name="twitter:title" content="AI Gym · Teach a local model. Keep the proof.">
+<meta name="twitter:description" content="Train LoRA adapters on your own computer, then compare the answers side by side. Free and open source for Windows, Mac and Linux.">
 <meta name="twitter:image" content="https://ai-gym.site/assets/og-image.png">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" href="favicon-32x32.png" type="image/png" sizes="32x32">
 <link rel="icon" href="favicon-16x16.png" type="image/png" sizes="16x16">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="preload" href="assets/fonts/Manrope.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="styles.css">
-<script src="app.js" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="styles.css?v=2.0.0">
+<script src="app.js?v=2.0.0" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
-  <div class="wrap top-inner">
+  <nav class="wrap top-inner" aria-label="Main">
     <a class="brand" href="#top" aria-label="AI Gym, back to top">
-      <img class="brand-mascot" src="assets/spring.png" alt="" width="36" height="36">
-      <picture>
-        <source srcset="assets/wordmark-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/wordmark-light.png" alt="AI Gym" width="300" height="89">
-      </picture>
+      <img src="assets/scope-icon.png" alt="" width="34" height="34">
+      <span>AI Gym</span>
     </a>
-    <nav aria-label="Sections">
-      <a href="#features">Features</a>
-      <a href="#screenshots">Screenshots</a>
-      <a href="#download">Download</a>
-    </nav>
-    <a class="gh" href="https://github.com/afj176/ai-gym">
-      <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.82 1.23.82.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-      <span>GitHub</span>
-    </a>
-  </div>
+    <div class="top-links">
+      <a href="#session">How it works</a>
+      <a href="#screens">Screenshots</a>
+      <a href="#private">Privacy</a>
+      <a href="https://github.com/afj176/ai-gym">GitHub</a>
+    </div>
+    <a class="button small" href="#download">Download</a>
+  </nav>
 </header>
 
 <main id="main">
-  <section class="hero" id="top" aria-labelledby="hero-title">
-    <div class="wrap hero-grid">
-      <img class="spring" src="assets/spring.png" alt="Spring, AI Gym's mint flying squirrel, cheering" width="320" height="320">
-      <div class="hero-copy">
-        <p class="eyebrow">Local AI practice for Windows</p>
-        <h1 id="hero-title">Practice makes possibility.</h1>
-        <p class="lede">Shape a dataset, train an adapter, compare held-out answers from two models, and keep the evidence on your own PC.</p>
-        <div class="ctas">
-          <a class="btn primary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-Setup-x64.exe">
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10 2a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L9 11.6V3a1 1 0 0 1 1-1ZM4 16a1 1 0 1 0 0 2h12a1 1 0 1 0 0-2H4Z"/></svg>
-            Download for Windows
+
+<!-- Hero -->
+<section class="hero" id="top">
+  <div class="hero-grid" aria-hidden="true"></div>
+  <div class="wave wave-a" aria-hidden="true"><svg viewBox="0 0 2880 180" preserveAspectRatio="none"><path data-wave="2880,180,62,8,0" fill="none" stroke="#5FE3C0" stroke-width="3" stroke-linecap="round" opacity="0.85"></path></svg></div>
+  <div class="wave wave-b" aria-hidden="true"><svg viewBox="0 0 2880 140" preserveAspectRatio="none"><path data-wave="2880,140,40,13,1.3" fill="none" stroke="#8EA2FF" stroke-width="2" stroke-linecap="round"></path></svg></div>
+
+  <div class="wrap hero-inner">
+    <div class="hero-copy rise">
+      <p class="eyebrow teal"><span class="dot blink"></span>Local AI practice</p>
+      <h1>Teach a local model.<br><span class="yellow">Keep the proof.</span></h1>
+      <p class="lede">Train a LoRA adapter on your own conversations, on your own computer. Then check what it learned: the same held-out prompts go to two models, and both answers are saved side by side.</p>
+      <div class="hero-download">
+        <span class="label">Download for</span>
+        <div class="os-buttons">
+          <a class="os-button" href="#download" data-pick="windows" aria-label="Download AI Gym for Windows">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="2" width="9.5" height="9.5" rx="1"></rect><rect x="12.5" y="2" width="9.5" height="9.5" rx="1"></rect><rect x="2" y="12.5" width="9.5" height="9.5" rx="1"></rect><rect x="12.5" y="12.5" width="9.5" height="9.5" rx="1"></rect></svg>
+            Windows
           </a>
-          <a class="btn secondary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-win-x64.zip">Portable ZIP</a>
+          <a class="os-button" href="#download" data-pick="mac" aria-label="Download AI Gym for Mac">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.3.8c1.4 0 2.2-1.2 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.8-1-2.8-4.2ZM14 5.3c.7-.8 1.2-2 1-3.2-1 .1-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3.1 1.1.1 2.2-.6 2.9-1.4Z"></path></svg>
+            Mac
+          </a>
+          <a class="os-button" href="#download" data-pick="linux" aria-label="Download AI Gym for Linux">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c-2.6 0-4.2 2.1-4.2 5 0 1.4.3 2.3-.6 3.6-1.3 1.8-2.7 3.9-2.7 6.4 0 1 .3 1.8.8 2.4-.9.4-1.8 1-1.8 1.9 0 1.1 1.4 1.4 3 1.6 1.4.2 2.3.6 3.2.6.8 0 1.3-.3 1.6-.8.4 0 .9.1 1.4.1s1-.1 1.4-.1c.3.5.8.8 1.6.8.9 0 1.8-.4 3.2-.6 1.6-.2 3-.5 3-1.6 0-.9-.9-1.5-1.8-1.9.5-.6.8-1.4.8-2.4 0-2.5-1.4-4.6-2.7-6.4-.9-1.3-.6-2.2-.6-3.6 0-2.9-1.6-5-4.2-5Zm-1.6 4.1c.5 0 .8.6.8 1.3s-.3 1.2-.8 1.2-.8-.5-.8-1.2.3-1.3.8-1.3Zm3.2 0c.5 0 .8.6.8 1.3s-.3 1.2-.8 1.2-.8-.5-.8-1.2.3-1.3.8-1.3ZM12 9.2c.9 0 2.1.6 2.1 1.1s-1.2 1.2-2.1 1.2-2.1-.7-2.1-1.2 1.2-1.1 2.1-1.1Zm-2.4 3.5c.8.6 1.6.9 2.4.9s1.6-.3 2.4-.9c.9 1.2 1.5 2.6 1.5 4 0 2.2-1.7 3.4-3.9 3.4s-3.9-1.2-3.9-3.4c0-1.4.6-2.8 1.5-4Z"></path></svg>
+            Linux
+          </a>
         </div>
-        <p class="fine">Version <span data-version>1.8.2</span> · Installer <span data-size="setup">91 MB</span> · ZIP <span data-size="zip">105 MB</span> · Windows x64 · free</p>
+        <span class="fine">Free and open source · bring your own models · no telemetry</span>
       </div>
     </div>
-    <div class="wrap">
-      <figure class="hero-shot">
-        <picture>
-          <source srcset="assets/home-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="assets/home-light.png" alt="AI Gym Home: Spring's banner above the practice loop, with 3 datasets, 2 training runs and 3 saved model connections" width="1600" height="1001" fetchpriority="high">
-        </picture>
+
+    <div class="hero-stage">
+      <div class="window lift">
+        <img src="assets/home-dark.png" width="1600" height="1004" alt="AI Gym Home: Scope suggests picking up a paused training run, above the workflow with datasets, training and comparisons">
+      </div>
+      <div class="chip chip-a float" aria-hidden="true">
+        <svg width="34" height="20" viewBox="0 0 34 20" fill="none" stroke="#FDC201" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3 L8 9 L14 7 L21 13 L27 14 L33 17"></path></svg>
+        <span>training loss, falling</span>
+      </div>
+      <div class="chip chip-b float-late" aria-hidden="true">
+        <span class="check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#0B0E14" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5 5 9 10 3"></path></svg></span>
+        <span>both answers saved</span>
+      </div>
+      <img class="hero-scope bob" src="assets/scope/20-welcome.webp" width="351" height="360" alt="Scope, AI Gym's oscilloscope mascot, waving">
+    </div>
+  </div>
+</section>
+
+<!-- A practice session -->
+<section class="band" id="session">
+  <div class="wrap stack-56">
+    <div class="section-head">
+      <p class="eyebrow yellow">How it works</p>
+      <h2>A practice session, start to finish.</h2>
+      <p class="lede">Four pages take you from raw conversations to saved evidence. The panels below are illustrations of each page with example data.</p>
+    </div>
+
+    <!-- 01 Datasets -->
+    <article class="chapter">
+      <div class="spine"><span class="num n1">01</span><span class="line l1" aria-hidden="true"></span></div>
+      <div class="chapter-body">
+        <div class="chapter-copy">
+          <h3>Read your data first.</h3>
+          <p>Import a JSONL file of conversations and page through every example. AI Gym holds out about a fifth of the entities for testing, and an entity’s examples never land on both sides.</p>
+          <ul class="points p1">
+            <li>The split is deterministic: the same file always splits the same way.</li>
+            <li>Export waits until you approve the review.</li>
+            <li>The bundle carries a SHA-256 manifest of its files.</li>
+          </ul>
+        </div>
+        <div class="chapter-art">
+          <div class="panel">
+            <div class="mono-line"><strong>support-conversations</strong><span>· 12 examples · 6 entities</span></div>
+            <div class="split" aria-hidden="true"><span class="grow train"></span><span class="grow held"></span></div>
+            <div class="legend"><span><i class="lilac" aria-hidden="true">●</i> 8 training</span><span><i class="coral" aria-hidden="true">●</i> 4 held out</span><span class="dim">2 of 6 entities held out</span></div>
+            <div class="tagline"><span class="pill coral">Held out</span><span class="dim">Entity · customer-04</span></div>
+            <div class="bubble"><p class="role">User</p><p>My export says the bundle folder already exists. What should I do?</p></div>
+            <div class="bubble"><p class="role">Assistant</p><p>Choose a new folder. AI Gym never overwrites an existing bundle.</p></div>
+          </div>
+          <img class="perch tilt-r bob" src="assets/scope/08-sort-samples.webp" width="487" height="360" loading="lazy" alt="Scope sorting samples into two piles">
+        </div>
+      </div>
+    </article>
+
+    <!-- 02 Training -->
+    <article class="chapter">
+      <div class="spine"><span class="num n2">02</span><span class="line l2" aria-hidden="true"></span></div>
+      <div class="chapter-body">
+        <div class="chapter-copy">
+          <h3>Watch it learn. Stop any time.</h3>
+          <p>Pick a quick 20-step check or a longer run. AI Gym checks your Python, base model and bundle before training starts, then charts training and held-out loss as the run goes.</p>
+          <ul class="points p2">
+            <li>Stop at a checkpoint and committed work is kept.</li>
+            <li>Resume a paused run later from its latest checkpoint.</li>
+            <li>The base model’s weights are never changed.</li>
+          </ul>
+        </div>
+        <div class="chapter-art peeked">
+          <img class="peek" src="assets/scope/01-peek-over.webp" width="517" height="360" loading="lazy" alt="Scope peeking over the loss chart">
+          <div class="screen">
+            <div class="screen-bar">
+              <span class="live"><span class="dot blink"></span>Training</span>
+              <span class="keys">
+                <span><i class="key-solid" aria-hidden="true"></i>training loss</span>
+                <span><i class="key-dash" aria-hidden="true"></i>held-out loss</span>
+              </span>
+            </div>
+            <svg role="img" aria-label="Animated illustration: training loss and held-out loss falling over the steps of a run, with a pulse travelling along the training curve" viewBox="0 0 640 250">
+              <defs>
+                <linearGradient id="lossFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FDC201" stop-opacity="0.22"></stop><stop offset="1" stop-color="#FDC201" stop-opacity="0"></stop></linearGradient>
+                <linearGradient id="scanFill" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5FE3C0" stop-opacity="0"></stop><stop offset="1" stop-color="#5FE3C0" stop-opacity="0.14"></stop></linearGradient>
+                <filter id="lossGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"></feGaussianBlur><feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge></filter>
+              </defs>
+              <g stroke="rgba(95,227,192,0.09)" stroke-width="1">
+                <path d="M0 50H640M0 100H640M0 150H640M0 200H640"></path>
+                <path d="M64 0V250M128 0V250M192 0V250M256 0V250M320 0V250M384 0V250M448 0V250M512 0V250M576 0V250"></path>
+              </g>
+              <path id="lossArea" fill="url(#lossFill)" class="fadeloop"></path>
+              <path id="heldLine" fill="none" stroke="#8EA2FF" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round" class="fadeloop"></path>
+              <path id="lossLine" fill="none" stroke="#FDC201" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#lossGlow)" class="drawloop" pathLength="1000"></path>
+              <circle id="lossPulse" r="6" fill="#FFF6CC" filter="url(#lossGlow)" opacity="0"><animateMotion dur="6s" repeatCount="indefinite"><mpath href="#lossLine"></mpath></animateMotion></circle>
+              <rect class="scanbar" x="0" y="0" width="70" height="250" fill="url(#scanFill)"></rect>
+            </svg>
+            <div class="screen-foot">
+              <span class="ghost-button">Stop at checkpoint</span>
+              <span class="mono dim">step 12 of 40 · checkpoint 12 saved</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 03 Compare -->
+    <article class="chapter">
+      <div class="spine"><span class="num n3">03</span><span class="line l3" aria-hidden="true"></span></div>
+      <div class="chapter-body">
+        <div class="chapter-copy">
+          <h3>Let the answers do the talking.</h3>
+          <p>Serve your adapter beside its base model and send both the same held-out prompts. The expected answers are never shown to the models.</p>
+          <ul class="points p3">
+            <li>Up to ten held-out prompts per comparison.</li>
+            <li>Both answers, exact matches and measured latency are saved.</li>
+            <li>Reopen any saved comparison later.</li>
+          </ul>
+        </div>
+        <div class="chapter-art">
+          <div class="panel">
+            <p class="kicker">Held-out prompt 1</p>
+            <p class="prompt">My export says the bundle folder already exists. What should I do?</p>
+            <div class="duel">
+              <div class="answer reveal-a">
+                <div class="answer-head"><span class="who">Base model</span><span class="pill gray">Differs</span></div>
+                <p class="soft">Thanks for your question! Could you share a few more details so I can help?</p>
+                <p class="mono dim">1,533 ms · stop</p>
+              </div>
+              <div class="answer win reveal-b">
+                <div class="answer-head"><span class="who teal">Your adapter</span><span class="pill solid-teal stamp">Exact match</span></div>
+                <p>Choose a new folder. AI Gym never overwrites an existing bundle.</p>
+                <p class="mono dim">1,612 ms · stop</p>
+              </div>
+            </div>
+          </div>
+          <img class="perch tilt-l bob" src="assets/scope/16-compare.webp" width="349" height="360" loading="lazy" alt="Scope weighing two answers">
+        </div>
+      </div>
+    </article>
+
+    <!-- 04 Agent lab -->
+    <article class="chapter">
+      <div class="spine"><span class="num n4">04</span></div>
+      <div class="chapter-body">
+        <div class="chapter-copy">
+          <h3>Let a model plan. You approve.</h3>
+          <p>In Agent lab, a local chat model proposes a small experiment using only five fixed tools. Each step shows its tool and exact arguments, and nothing runs until you approve it.</p>
+          <div class="tools"><span>dataset.inspect</span><span>dataset.quality</span><span>model.check</span><span>model.prompt</span><span>capability.request</span></div>
+        </div>
+        <div class="chapter-art">
+          <div class="panel">
+            <p class="kicker">Next step · 2 of 3</p>
+            <p class="step-title">Look for duplicates</p>
+            <p class="soft small">Reads local data only. Counts exact duplicate conversations.</p>
+            <div class="code"><span class="dim">tool</span> <span class="teal">dataset.quality</span><br><span class="dim">arguments</span> <span class="yellow">{}</span></div>
+            <div class="approve">
+              <span class="box" aria-hidden="true"><svg class="tick" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#5FE3C0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5 5 9 10 3"></path></svg></span>
+              <span>I reviewed the next step’s exact arguments and approve this invocation</span>
+            </div>
+            <span class="fake-button arm">Run reviewed next step</span>
+          </div>
+          <img class="perch tilt-r bob" src="assets/scope/18-review-plan.webp" width="395" height="360" loading="lazy" alt="Scope holding a checklist">
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- Real screenshots -->
+<section class="plain" id="screens">
+  <div class="wrap stack-36">
+    <div class="section-head">
+      <p class="eyebrow teal">Screenshots</p>
+      <h2>The app itself.</h2>
+    </div>
+    <div class="shots">
+      <figure class="shot lift">
+        <img src="assets/home-dark.png" width="1600" height="1004" loading="lazy" alt="AI Gym Home in dark mode with a paused run ready to resume">
+        <figcaption><strong>Home</strong><span>Picks up where you left off.</span></figcaption>
+      </figure>
+      <figure class="shot lift">
+        <img src="assets/training.png" width="1600" height="1004" loading="lazy" alt="AI Gym Training lab with a paused run, its loss chart and its latest checkpoint">
+        <figcaption><strong>Training lab</strong><span>A paused run and its loss chart.</span></figcaption>
+      </figure>
+      <figure class="shot lift">
+        <img src="assets/linux-lab.png" width="1310" height="850" loading="lazy" alt="AI Gym Agent lab on Linux with a planned step waiting for review">
+        <figcaption><strong>Agent lab</strong><span>A planned step waiting for review.</span></figcaption>
       </figure>
     </div>
-  </section>
-
-  <section class="section" id="features" aria-labelledby="features-title">
-    <div class="wrap">
-      <p class="eyebrow">What it does</p>
-      <h2 id="features-title">One practice loop, all on your machine</h2>
-      <ul class="cards" role="list">
-        <li class="card">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>
-          <h3>Datasets you have actually read</h3>
-          <p>Import JSONL conversations and page through every example. A fixed 80/20 split keeps each entity's examples on one side, and export waits until you approve the review.</p>
-        </li>
-        <li class="card">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 16l4-6 4 3 4-7 4 5"/></svg></span>
-          <h3>LoRA training you can stop and resume</h3>
-          <p>Train an adapter on a local Transformers model with your own Python. Watch training and held-out loss, stop at a checkpoint, carry on later.</p>
-        </li>
-        <li class="card">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></span>
-          <h3>Side-by-side comparisons</h3>
-          <p>Send the same held-out prompts to two saved models. Both answers, exact matches and measured latency go into an evidence file you can reopen any time.</p>
-        </li>
-        <li class="card">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg></span>
-          <h3>Your models, your runtimes</h3>
-          <p>Scan folders for GGUF and Transformers models, start them with llama.cpp or Python, download from Hugging Face, or connect to a server already running on localhost.</p>
-        </li>
-        <li class="card">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M10 16h4"/></svg></span>
-          <h3>Agent lab with a review gate</h3>
-          <p>A local chat model plans a small experiment from a fixed set of tools. Nothing runs until you approve each step.</p>
-        </li>
-        <li class="card">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
-          <h3>Private by default</h3>
-          <p>Everything is plain files in your profile folder, and model connections must stay on your own PC. AI Gym goes online only when you search for or download a model, or set up an optional runtime.</p>
-        </li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="section alt" id="screenshots" aria-labelledby="shots-title">
-    <div class="wrap">
-      <p class="eyebrow">Screenshots</p>
-      <h2 id="shots-title">A closer look</h2>
-      <div class="gallery">
-        <figure class="shot wide">
-          <img src="assets/compare.png" alt="Compare models: 0 of 10 exact matches for the base model, 7 of 10 for the model with the support adapter, a latency bar chart and the first example's answers side by side" width="1600" height="1001" loading="lazy" decoding="async">
-          <figcaption><strong>Compare models.</strong> The base model against the same model with a trained adapter, on ten held-out prompts.</figcaption>
-        </figure>
-        <figure class="shot">
-          <img src="assets/training.png" alt="Training lab: a completed 240-step run with its settings, final loss and a falling loss chart" width="1600" height="1086" loading="lazy" decoding="async">
-          <figcaption><strong>Training lab.</strong> A finished run, its settings and its loss curve.</figcaption>
-        </figure>
-        <figure class="shot">
-          <img src="assets/datasets.png" alt="Datasets: a 48-example dataset with its train and held-out split, source fingerprint and an example conversation" width="1600" height="1001" loading="lazy" decoding="async">
-          <figcaption><strong>Datasets.</strong> The split, the source fingerprint and every conversation.</figcaption>
-        </figure>
+    <div class="models lift">
+      <img src="assets/scope/17-connect.webp" width="372" height="360" loading="lazy" alt="Scope holding a cable, ready to connect">
+      <div>
+        <h3>Works with the models you already have</h3>
+        <p>Scan folders for GGUF and Transformers models and start them with llama.cpp or Python, or connect to any OpenAI-compatible server already running on your computer.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="section" id="download" aria-labelledby="download-title">
-    <div class="wrap">
-      <div class="download">
-        <div>
-          <p class="eyebrow">Download</p>
-          <h2 id="download-title">Get AI Gym <span data-version>1.8.2</span></h2>
-          <p>Free for Windows x64. Pick the installer for a normal per-user install, or the ZIP to run it from any folder.</p>
-          <div class="ctas">
-            <a class="btn primary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-Setup-x64.exe">
-              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10 2a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L9 11.6V3a1 1 0 0 1 1-1ZM4 16a1 1 0 1 0 0 2h12a1 1 0 1 0 0-2H4Z"/></svg>
-              Download for Windows
-            </a>
-            <a class="btn secondary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-win-x64.zip">Portable ZIP</a>
-          </div>
-          <p class="fine">Installer <span data-size="setup">91 MB</span> · ZIP <span data-size="zip">105 MB</span> · <a href="https://github.com/afj176/ai-gym/releases">All releases</a></p>
+<!-- Meet Scope -->
+<section class="scope" id="scope">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow yellow">Meet Scope</p>
+      <h2>A friendly oscilloscope who knows what you’re doing.</h2>
+    </div>
+  </div>
+  <div class="reel">
+    <div class="reel-track drift" id="reel">
+      <div class="tile"><img src="assets/scope/20-welcome.webp" width="351" height="360" loading="lazy" alt="Scope waving hello"></div>
+      <div class="tile"><img src="assets/scope/07-drop-example.webp" width="261" height="360" loading="lazy" alt="Scope dropping in an example"></div>
+      <div class="tile"><img src="assets/scope/08-sort-samples.webp" width="487" height="360" loading="lazy" alt="Scope sorting samples"></div>
+      <div class="tile"><img src="assets/scope/28-flag-sample.webp" width="363" height="360" loading="lazy" alt="Scope flagging a sample"></div>
+      <div class="tile"><img src="assets/scope/09-inspect-sample.webp" width="344" height="360" loading="lazy" alt="Scope inspecting a sample with a magnifying glass"></div>
+      <div class="tile"><img src="assets/scope/11-tune-dial.webp" width="314" height="360" loading="lazy" alt="Scope tuning its own dial"></div>
+      <div class="tile"><img src="assets/scope/25-check-gpu-fit.webp" width="333" height="360" loading="lazy" alt="Scope checking a gauge"></div>
+      <div class="tile"><img src="assets/scope/26-install-runtime.webp" width="296" height="360" loading="lazy" alt="Scope fitting a chip"></div>
+      <div class="tile"><img src="assets/scope/10-ready-set.webp" width="364" height="360" loading="lazy" alt="Scope ready to start"></div>
+      <div class="tile"><img src="assets/scope/22-brace-card-side.webp" width="405" height="360" loading="lazy" alt="Scope bracing against a card"></div>
+      <div class="tile"><img src="assets/scope/12-monitor-loss.webp" width="331" height="360" loading="lazy" alt="Scope watching the loss chart"></div>
+      <div class="tile"><img src="assets/scope/01-peek-over.webp" width="517" height="360" loading="lazy" alt="Scope peeking over an edge"></div>
+      <div class="tile"><img src="assets/scope/13-checkpoint.webp" width="255" height="360" loading="lazy" alt="Scope holding a saved checkpoint"></div>
+      <div class="tile"><img src="assets/scope/14-pause.webp" width="298" height="360" loading="lazy" alt="Scope resting while a run is paused"></div>
+      <div class="tile"><img src="assets/scope/15-resume.webp" width="359" height="360" loading="lazy" alt="Scope setting off again"></div>
+      <div class="tile"><img src="assets/scope/19-finish.webp" width="356" height="360" loading="lazy" alt="Scope cheering"></div>
+      <div class="tile"><img src="assets/scope/16-compare.webp" width="349" height="360" loading="lazy" alt="Scope weighing two answers"></div>
+      <div class="tile"><img src="assets/scope/29-measure-context.webp" width="365" height="360" loading="lazy" alt="Scope measuring with a tape"></div>
+      <div class="tile"><img src="assets/scope/30-first-token.webp" width="375" height="360" loading="lazy" alt="Scope holding the first token"></div>
+      <div class="tile"><img src="assets/scope/17-connect.webp" width="372" height="360" loading="lazy" alt="Scope holding a cable"></div>
+      <div class="tile"><img src="assets/scope/27-receive-download.webp" width="310" height="360" loading="lazy" alt="Scope catching a download"></div>
+      <div class="tile"><img src="assets/scope/21-peek-around-right.webp" width="264" height="360" loading="lazy" alt="Scope peeking around a corner"></div>
+      <div class="tile"><img src="assets/scope/18-review-plan.webp" width="395" height="360" loading="lazy" alt="Scope holding a checklist"></div>
+      <div class="tile"><img src="assets/scope/23-hold-card-up.webp" width="469" height="360" loading="lazy" alt="Scope holding a card up high"></div>
+      <div class="tile"><img src="assets/scope/24-step-onto-card.webp" width="412" height="360" loading="lazy" alt="Scope stepping up"></div>
+      <div class="tile"><img src="assets/scope/06-tap-next.webp" width="443" height="360" loading="lazy" alt="Scope pointing the way"></div>
+      <div class="tile"><img src="assets/scope/02-lean-left.webp" width="273" height="360" loading="lazy" alt="Scope leaning in from the side"></div>
+      <div class="tile"><img src="assets/scope/03-look-up.webp" width="429" height="360" loading="lazy" alt="Scope looking up with a shrug"></div>
+      <div class="tile"><img src="assets/scope/04-sit-on-tab.webp" width="357" height="360" loading="lazy" alt="Scope sitting down"></div>
+      <div class="tile"><img src="assets/scope/05-hang-below.webp" width="250" height="360" loading="lazy" alt="Scope hanging on with a worried look"></div>
+    </div>
+  </div>
+</section>
+
+<!-- Privacy -->
+<section class="band" id="private">
+  <div class="wrap private-grid">
+    <div class="stack-16">
+      <p class="eyebrow teal">Privacy</p>
+      <h2 class="smaller">It all stays on your machine.</h2>
+      <div class="facts">
+        <div class="fact"><h3>Local connections only</h3><p>Model connections must point at this computer: localhost or a loopback address.</p></div>
+        <div class="fact"><h3>Plain files</h3><p>Datasets, runs and evidence are readable files in your profile folder.</p></div>
+        <div class="fact"><h3>Protected keys</h3><p>API keys you choose to remember are encrypted for your account or kept in your system keychain.</p></div>
+        <div class="fact"><h3>No telemetry</h3><p>AI Gym goes online only when you ask: to find or download a model, or to install a runtime.</p></div>
+      </div>
+    </div>
+    <div class="tree" role="img" aria-label="The AI Gym profile folder: a datasets folder with one file per dataset, a training folder for each run holding events.jsonl, committed checkpoints and the trained adapter, a comparisons folder of saved evidence, and ai-connections.json with local addresses only">
+      <p class="teal">Your AI Gym profile folder <span class="cursor blink"></span></p>
+      <p>├── datasets/ <span class="dim">one file per dataset</span></p>
+      <p>├── agent-labs/training/<span class="ink">3f6c2a10…</span>/</p>
+      <p>│   ├── events.jsonl <span class="dim">every loss value</span></p>
+      <p>│   ├── checkpoint-12-…/ <span class="yellow">committed</span></p>
+      <p>│   └── adapter/ <span class="dim">your trained adapter</span></p>
+      <p>├── comparisons/ <span class="dim">saved evidence</span></p>
+      <p>└── ai-connections.json <span class="teal">local addresses only</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- Download -->
+<section class="download" id="download">
+  <div class="wrap narrow download-inner">
+    <img class="cheer bob" src="assets/scope/19-finish.webp" width="356" height="360" loading="lazy" alt="Scope cheering with both arms up">
+    <h2 class="bigger">Start practicing.</h2>
+    <p class="lede center">A native app for Windows, Mac and Linux. Datasets and saved comparisons open on any of them.</p>
+    <div class="tabs" role="tablist" aria-label="Platform">
+      <button role="tab" id="tab-windows" data-tab="windows" aria-controls="panel-windows" aria-selected="true">Windows</button>
+      <button role="tab" id="tab-mac" data-tab="mac" aria-controls="panel-mac" aria-selected="false">Mac</button>
+      <button role="tab" id="tab-linux" data-tab="linux" aria-controls="panel-linux" aria-selected="false">Linux</button>
+    </div>
+
+    <div class="dl-panel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows">
+      <div class="dl-main">
+        <h3>AI Gym for Windows</h3>
+        <p class="meta">Installer for Windows 11 · portable ZIP for Windows 10 2004 or later · x64 · version <span data-version>1.8.2</span></p>
+        <div class="dl-actions">
+          <a class="button" data-asset="setup" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-Setup-x64.exe">Download installer <span data-size="setup"></span></a>
+          <a class="button ghost" data-asset="zip" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-win-x64.zip">Portable ZIP <span data-size="zip"></span></a>
         </div>
-        <dl class="reqs">
-          <div><dt>Windows</dt><dd>Windows 11 x64 for the installer. The portable ZIP also runs on Windows 10 version 2004 or later.</dd></div>
-          <div><dt>Models</dt><dd>Bring your own. Point AI Gym at GGUF or Transformers models, with llama.cpp's <code>llama-server</code> and/or Python (PyTorch, Transformers, PEFT) for training. Nothing is bundled.</dd></div>
-          <div><dt>First run</dt><dd>Builds are not code-signed yet, so SmartScreen may warn. Choose <strong>More info → Run anyway</strong>.</dd></div>
-          <div><dt>Checksums</dt><dd>SHA-256 files are attached to each release.</dd></div>
-        </dl>
+        <p class="note">Not code-signed yet. If SmartScreen warns, choose More info, then Run anyway.</p>
       </div>
+      <ol class="steps">
+        <li><span>1</span><span>Run the installer (no admin rights needed), or unzip the portable build.</span></li>
+        <li><span>2</span><span>Start a model. AI Gym detects your GPU and offers to set up llama.cpp and Python.</span></li>
+        <li><span>3</span><span>Import a dataset and follow Scope from there.</span></li>
+      </ol>
     </div>
-  </section>
+
+    <div class="dl-panel" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac">
+      <div class="dl-main">
+        <div class="dl-title"><h3>AI Gym for Mac</h3><span class="pill yellow">Preview</span></div>
+        <p class="meta">macOS 14 Sonoma or later · Apple silicon and Intel</p>
+        <div class="dl-actions">
+          <a class="button" data-asset="mac" data-fallback="https://github.com/afj176/ai-gym/#macos" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-macOS.zip"><span data-label>Download for Mac</span> <span data-size="mac"></span></a>
+        </div>
+        <p class="note">Not notarized yet. The first time, Control-click the app and choose Open.</p>
+      </div>
+      <ol class="steps">
+        <li><span>1</span><span>Unzip and move AI Gym to Applications.</span></li>
+        <li><span>2</span><span>Install llama.cpp, and a Python with PyTorch, Transformers and PEFT for training.</span></li>
+        <li><span>3</span><span>Import a dataset and follow Scope from there.</span></li>
+      </ol>
+    </div>
+
+    <div class="dl-panel" id="panel-linux" role="tabpanel" aria-labelledby="tab-linux">
+      <div class="dl-main">
+        <div class="dl-title"><h3>AI Gym for Linux</h3><span class="pill yellow">Preview</span></div>
+        <p class="meta">Ubuntu 24.04, Fedora 40 or newer · GTK 4</p>
+        <div class="dl-actions">
+          <a class="button" data-asset="linux" data-fallback="https://github.com/afj176/ai-gym/#linux" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-linux.tar.gz"><span data-label>Download for Linux</span> <span data-size="linux"></span></a>
+        </div>
+        <p class="note">Needs Python 3.10 or later, PyGObject, GTK 4 and libadwaita from your distribution.</p>
+      </div>
+      <ol class="steps">
+        <li><span>1</span><span>Extract the archive and run ./install.sh. No root needed.</span></li>
+        <li><span>2</span><span>Install llama.cpp, and a Python with PyTorch, Transformers and PEFT for training.</span></li>
+        <li><span>3</span><span>Open AI Gym from your app menu and import a dataset.</span></li>
+      </ol>
+    </div>
+
+    <p class="fine">Model weights are not included · SHA-256 checksums with every release · <a href="https://github.com/afj176/ai-gym">Build from source</a></p>
+  </div>
+</section>
+
 </main>
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    <div>
-      <p><a href="https://github.com/afj176/ai-gym">github.com/afj176/ai-gym</a></p>
-      <p class="muted">Made for Windows 11 · <a href="https://github.com/afj176/ai-gym/blob/main/LICENSE">MIT License</a></p>
-    </div>
-    <nav aria-label="Sibling apps" class="siblings">
-      <a href="https://dbcowboy.site">DB Cowboy</a>
-      <span aria-hidden="true">·</span>
-      <a href="https://ai-gym.site" aria-current="page">AI Gym</a>
-      <span aria-hidden="true">·</span>
-      <a href="https://masonagent.site">Mason Agent</a>
-    </nav>
+    <span class="foot-brand"><img src="assets/scope-icon.png" alt="" width="24" height="24"> AI Gym · MIT License</span>
+    <a href="https://github.com/afj176/ai-gym">GitHub</a>
   </div>
 </footer>
 </body>

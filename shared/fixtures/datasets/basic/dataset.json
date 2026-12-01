@@ -1,0 +1,165 @@
+{
+  "Id": "00000000-0000-4000-8000-000000000001",
+  "Name": "input",
+  "Imported": "2026-12-01T09:30:00.1234567+00:00",
+  "SourceHash": "83A89BED224A149408892A421ED60A984980E1D47A7B794BF8C0DEC4401330E0",
+  "Examples": [
+    {
+      "entity": "entity-0",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 0"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 0"
+        }
+      ]
+    },
+    {
+      "entity": "entity-0",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 1"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 1"
+        }
+      ]
+    },
+    {
+      "entity": "entity-1",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 2"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 2"
+        }
+      ]
+    },
+    {
+      "entity": "entity-1",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 3"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 3"
+        }
+      ]
+    },
+    {
+      "entity": "entity-2",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 4"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 4"
+        }
+      ]
+    },
+    {
+      "entity": "entity-2",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 5"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 5"
+        }
+      ]
+    },
+    {
+      "entity": "entity-3",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 6"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 6"
+        }
+      ]
+    },
+    {
+      "entity": "entity-3",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 7"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 7"
+        }
+      ]
+    },
+    {
+      "entity": "entity-4",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 8"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 8"
+        }
+      ]
+    },
+    {
+      "entity": "entity-4",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 9"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 9"
+        }
+      ]
+    },
+    {
+      "entity": "entity-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 10"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 10"
+        }
+      ]
+    },
+    {
+      "entity": "entity-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Question 11"
+        },
+        {
+          "role": "assistant",
+          "content": "Answer 11"
+        }
+      ]
+    }
+  ],
+  "ContentHash": "6CF49FA0903E1552F5C31DE695795456B011244135CEB840B2603621BB60286F"
+}

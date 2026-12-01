@@ -1,0 +1,100 @@
+{
+  "Id": "00000000-0000-4000-8000-000000000003",
+  "Name": "input",
+  "Imported": "2026-12-01T09:30:00.1234567+00:00",
+  "SourceHash": "C02B5825F9357BB8C753823070B8CB381DD7DB0C5BA77532E7970A34EBB5D472",
+  "Examples": [
+    {
+      "entity": "e0",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q0"
+        },
+        {
+          "role": "assistant",
+          "content": "A0"
+        }
+      ]
+    },
+    {
+      "entity": "e1",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q1"
+        },
+        {
+          "role": "assistant",
+          "content": "A1"
+        }
+      ]
+    },
+    {
+      "entity": "e2",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q2"
+        },
+        {
+          "role": "assistant",
+          "content": "A2"
+        }
+      ]
+    },
+    {
+      "entity": "e3",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q3"
+        },
+        {
+          "role": "assistant",
+          "content": "A3"
+        }
+      ]
+    },
+    {
+      "entity": "e4",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q4"
+        },
+        {
+          "role": "assistant",
+          "content": "A4"
+        }
+      ]
+    },
+    {
+      "entity": "e5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q5"
+        },
+        {
+          "role": "assistant",
+          "content": "A5"
+        }
+      ]
+    },
+    {
+      "entity": "e6",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Q6"
+        },
+        {
+          "role": "assistant",
+          "content": "A6"
+        }
+      ]
+    }
+  ],
+  "ContentHash": "3B6C726F1323D8BA156E4669FDA96F937A4663FFE1CA0D1411E2B29E345E0A1B"
+}

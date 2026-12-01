@@ -1,0 +1,5 @@
+{"messages":[{"role":"user","content":"Tabs\tand\nnewlines\r\nhere"},{"role":"assistant","content":"Control \u0001 char and DEL \u007F"}]}
+{"messages":[{"role":"user","content":"Emoji \uD83D\uDE42\uD83D\uDC4D\uD83C\uDFFD and line sep \u2028 para \u2029"},{"role":"assistant","content":"Non-BMP \uD834\uDD1E and \u00FC"}]}
+{"messages":[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]}
+{"messages":[{"role":"user","content":"Hello again"},{"role":"assistant","content":"Hi again"}]}
+{"messages":[{"role":"user","content":"\u00C4 \u00D6 \u00DC \u00DF \u20AC"},{"role":"assistant","content":"\u00A3 \u00A5 \u00A9 \u00AE"}]}

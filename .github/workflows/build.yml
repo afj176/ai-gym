@@ -1,4 +1,5 @@
-# Compiles the app on every push and pull request, so a broken build shows up before a release.
+# Builds every client on each push and pull request and runs its checks, so a broken build or a
+# contract drift between Windows, macOS and Linux shows up before a release.
 name: Build
 
 on:
@@ -11,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,4 +21,49 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         shell: pwsh
-        run: dotnet build src/AiGym/AiGym.csproj -c Release -p:Platform=x64 -nologo
+        run: dotnet build windows/src/AiGym/AiGym.csproj -c Release -p:Platform=x64 -nologo
+      - name: Checks
+        shell: pwsh
+        run: |
+          foreach ($suite in 'DatasetChecks', 'LabChecks', 'ModelChecks') {
+            dotnet run --project "windows/tests/AiGym.$suite" -- $env:RUNNER_TEMP
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          python shared/tools/check_brand.py
+      - name: Fixtures still match the Windows reference
+        shell: pwsh
+        run: |
+          dotnet run --project shared/tools/FixtureGen -- shared/fixtures/datasets
+          git diff --exit-code -- shared/fixtures
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: GTK 4 and libadwaita
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-cantarell
+      - name: Checks and page screenshots
+        env:
+          GTK_A11Y: none
+        run: |
+          export AIGYM_DATA_HOME="$RUNNER_TEMP/profile"
+          python3 linux/tests/seed_demo.py
+          sh linux/check.sh "$RUNNER_TEMP/screenshots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-screenshots
+          path: ${{ runner.temp }}/screenshots
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Contract checks
+        working-directory: macos
+        run: swift run AiGymChecks "$GITHUB_WORKSPACE"
+      - name: Build the app
+        run: sh macos/scripts/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: macos/build/*.zip

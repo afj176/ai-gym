@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AI Gym
+Comment=Practise with local AI: datasets, LoRA training, comparisons and an agent lab
+Exec=aigym
+Icon=site.ai_gym.AiGym
+Terminal=false
+Categories=Development;Science;ArtificialIntelligence;
+Keywords=LoRA;training;dataset;llama;model;
+StartupWMClass=site.ai_gym.AiGym
