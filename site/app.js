@@ -101,6 +101,7 @@
       var version = String(release.tag_name).replace(/^v/i, "");
       if (/^\d+\.\d+(\.\d+)?$/.test(version)) {
         doc.querySelectorAll("[data-version]").forEach(function (el) { el.textContent = version; });
+        doc.querySelectorAll("[data-version-line]").forEach(function (el) { el.hidden = false; });
       }
       var published = {};
       (release.assets || []).forEach(function (asset) { if (asset.size > 0) published[asset.name] = asset.size; });

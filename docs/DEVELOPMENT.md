@@ -87,6 +87,8 @@ docker run --rm -v "$PWD:/src" -w /src/macos aigym-swift swift run AiGymChecks /
 
 Both run against the shared fixtures and `fake_openai_server.py`. CI (`.github/workflows/build.yml`) builds and checks all three platforms and fails if the fixtures drift. `.github/workflows/release.yml` builds the Windows installer and ZIP, the macOS app and the Linux tarball and attaches all of them to one release.
 
+**Releasing.** Label a pull request `version:patch`, `version:minor` or `version:major`. When it merges to `main`, `.github/workflows/version.yml` takes the newest release number, raises that part (1.8.8 becomes 1.8.9, 1.9.0 or 2.0.0), tags the merge commit and starts the Release workflow. A pull request with no version label merges without a release. The release number is stamped into all three packages at build time, so the version in the source files is only the default for local builds. The website's download buttons point at `releases/latest`, and its version text is read from the newest release, so the site follows each release with no edit.
+
 A passing build or check suite shows the mechanics work; it says nothing about model quality.
 
 ## Still to verify
