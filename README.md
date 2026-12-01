@@ -4,13 +4,10 @@
 
 # AI Gym
 
-**Practice makes possibility.** A native workspace for practising with local AI on Windows, macOS and Linux:
+**Practice makes possibility.** A native app for Windows, macOS and Linux for practising with local AI:
 shape a dataset, train a LoRA adapter, compare held-out answers, and keep the evidence.
 
-[Website](https://ai-gym.site) ·
-[Download for Windows](https://github.com/afj176/ai-gym/releases/latest) ·
-[macOS preview](#macos-preview) ·
-[Linux preview](#linux-preview)
+[Website](https://ai-gym.site) · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Build from source](#build-from-source)
 
 </div>
 
@@ -35,78 +32,71 @@ shape a dataset, train a LoRA adapter, compare held-out answers, and keep the ev
   step waits for your approval before it runs.
 - **Appearance** – five palettes with Auto, Light and Dark, plus a reduced-motion setting.
 
-Scope, the friendly oscilloscope, shows up at the same moments in every client: waving on Home, sorting
-samples in Datasets, resting when a run is paused, peeking over the loss chart, and celebrating a finished
-adapter.
+Each platform gets a native app — WinUI 3 on Windows, SwiftUI on macOS, GTK 4 and libadwaita on Linux —
+with the same pages, the same workflows and the same profile files, so a dataset, bundle, comparison or
+experiment made on one computer opens on another. Scope, the friendly oscilloscope, shows up at the same
+moments everywhere: waving on Home, sorting samples in Datasets, resting when a run is paused, peeking over
+the loss chart, and celebrating a finished adapter.
 
 ## Screenshots
 
-| Datasets | Training lab |
+| Training lab on Linux | Datasets on Linux |
 | --- | --- |
-| <img src="docs/images/datasets.png" alt="Datasets page with the train and held-out split and an example conversation"> | <img src="docs/images/training.png" alt="Training lab with a run paused at a checkpoint and its loss chart"> |
+| <img src="docs/images/linux-training.png" alt="Training lab on Linux with a run paused at a checkpoint and its loss chart"> | <img src="docs/images/linux-datasets.png" alt="Datasets on Linux with the train and held-out split and an example conversation"> |
 
-<img src="docs/images/compare.png" alt="Compare models: the base model and the adapter answer the same held-out prompt side by side">
+| Compare models on Windows | The same run on Windows |
+| --- | --- |
+| <img src="docs/images/compare.png" alt="Compare models on Windows: the base model and the adapter answer the same held-out prompt side by side"> | <img src="docs/images/training.png" alt="Training lab on Windows showing the same paused run"> |
 
-<img src="docs/images/linux-training.png" alt="AI Gym on Linux: the same Training lab with Scope in the run header and over the loss chart">
+## Install
 
-## Platforms
+Every [release](https://github.com/afj176/ai-gym/releases/latest) carries a package for each platform and a
+`SHA256SUMS.txt`. Bring your own models (GGUF or Transformers); weights are never bundled.
 
-| | Status | Native UI | Runtimes |
-| --- | --- | --- | --- |
-| **Windows** | Release | WinUI 3 (.NET 10) | Managed llama.cpp (CPU, CUDA, Vulkan) and Python (CPU, CUDA, ROCm, XPU), GPU detection, Hugging Face downloads |
-| **macOS** | Preview | SwiftUI (macOS 14+) | Your own `llama-server` and Python; training on CPU |
-| **Linux** | Preview | GTK 4 + libadwaita | Your own `llama-server` and Python (CPU or CUDA) |
-
-All three read and write the same profile files, so datasets, bundles, comparisons and Agent lab
-experiments move between them. The Windows app is the reference; [shared/CONTRACTS.md](shared/CONTRACTS.md)
-records the formats, and the golden cases in `shared/fixtures` are generated from the Windows code.
+| | Download | Requires |
+| --- | --- | --- |
+| **Windows** | `AiGym-Setup-x64.exe` installer or `AiGym-win-x64.zip` portable | Windows 10 2004 or later, x64 (installer: Windows 11) |
+| **macOS** | `AiGym-macOS.zip` | macOS 14 Sonoma or later, Apple silicon or Intel |
+| **Linux** | `AiGym-linux.tar.gz` | Python 3.10+, PyGObject, GTK 4 and libadwaita (Ubuntu 24.04, Fedora 40 or newer) |
 
 ### Windows
 
-Download from the [latest release](https://github.com/afj176/ai-gym/releases/latest):
+Run the installer (per user, no admin rights) or extract the ZIP anywhere and run `AiGym.exe`. Builds are not
+code-signed yet, so SmartScreen may warn on first run: choose **More info → Run anyway**.
 
-| | File | Notes |
-| --- | --- | --- |
-| Installer | `AiGym-Setup-x64.exe` (~91 MB) | Per-user install under `%LOCALAPPDATA%\Programs\AiGym`, no admin rights. Windows 11. |
-| Portable | `AiGym-win-x64.zip` (~105 MB) | Extract anywhere and run `AiGym.exe`; keep the folder together. Windows 10 2004 (build 19041) or later. |
+.NET and the Windows App SDK are bundled. **Start & connect** detects your GPU and offers to install the right
+official llama.cpp build (CUDA, Vulkan or CPU) and, for Transformers models and training, an isolated Python
+for CPU, NVIDIA CUDA, Intel XPU or AMD ROCm, then checks the GPU before continuing. Custom `llama-server.exe`
+and Python paths are under **Models → Setup**.
 
-Builds are not code-signed yet, so Windows SmartScreen may warn on first run: choose
-**More info → Run anyway**. SHA-256 files are attached to each release.
+### macOS
 
-.NET and the Windows App SDK are bundled; model weights are not. **Start & connect** detects the GPU
-and offers to install the right official llama.cpp build (CUDA for supported NVIDIA drivers, Vulkan for
-other GPUs, CPU always available), verifies the download and checks the GPU before launching. For
-Transformers models, **Start & connect** and Training lab's **Check setup** can prepare an isolated Python
-environment for CPU, NVIDIA CUDA, Intel XPU or AMD ROCm, check the GPU with PyTorch and continue the
-original action. Custom `llama-server.exe` and Python paths are under **Models → Setup**.
+Unzip, move **AI Gym** to Applications, and on first launch Control-click it and choose **Open** (it is not
+notarized yet). Install llama.cpp for GGUF models (`brew install llama.cpp`, which uses Metal) and a Python
+with `torch`, `transformers` and `peft` for Transformers models and training. Training runs on the CPU;
+Apple GPU (MPS) training is not qualified yet. Remembered API keys go to your Keychain.
 
-### macOS preview
-
-Build it on a Mac with Xcode 15.3 or later (macOS 14+):
+To build it yourself on a Mac with Xcode 15.3 or later:
 
 ```sh
 git clone https://github.com/afj176/ai-gym && cd ai-gym
 macos/scripts/build-app.sh            # → macos/build/AI Gym.app (universal, ad-hoc signed)
-open "macos/build/AI Gym.app"
 ```
 
-For models, install llama.cpp (`brew install llama.cpp`) and/or a Python environment with `torch`,
-`transformers` and `peft`. Apple GPUs (Metal/MPS) are not qualified for training yet; training runs on the
-CPU, and llama.cpp uses Metal for serving.
+### Linux
 
-### Linux preview
-
-Needs Python 3.10+, PyGObject, GTK 4 and libadwaita. On Ubuntu 24.04:
+Install the GTK pieces from your distribution, then extract the release and run its installer
+(per user: `~/.local/bin/aigym` and an app-menu entry, no root):
 
 ```sh
-sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common
-git clone https://github.com/afj176/ai-gym && cd ai-gym
-./linux/install.sh                    # per-user: ~/.local/bin/aigym and an app-menu entry
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common   # Fedora: sudo dnf install python3-gobject gtk4 libadwaita
+tar -xzf AiGym-linux.tar.gz && cd AiGym-*-linux && ./install.sh
 ```
 
-Or run it from the checkout with `cd linux && python3 -m aigym`. Install `llama-server` from llama.cpp
-and/or a Python environment with `torch`, `transformers` and `peft` for your models. `./linux/install.sh
---uninstall` removes the app and keeps your profile.
+From a checkout, `./linux/install.sh` does the same, or run it in place with `cd linux && python3 -m aigym`.
+Install `llama-server` from llama.cpp and a Python with `torch`, `transformers` and `peft` for your models
+(CPU or CUDA). `install.sh --uninstall` removes the app and keeps your profile. Remembered API keys go to
+your desktop keyring.
 
 ## Where data lives
 
@@ -123,23 +113,29 @@ desktop keyring.
 
 ## Build from source
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the layout, every check suite and what is still to verify.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers the layout, the shared file formats and every check suite.
 
 ```powershell
-# Windows: run a Debug build
+# Windows (.NET 10 SDK; Inno Setup 6 only for the installer)
 dotnet build windows\src\AiGym\AiGym.csproj -c Debug -p:Platform=x64
-.\windows\src\AiGym\bin\x64\Debug\net10.0-windows10.0.19041.0\win-x64\AiGym.exe
-
-# Windows: self-contained release folder + ZIP in windows\artifacts\ (add the installer with -Installer)
 .\windows\scripts\Publish.ps1 -Version 1.8.8 -Installer -InnoCompiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+```
+
+```sh
+# macOS (Xcode 15.3+): universal AI Gym.app and a zip in macos/build/
+macos/scripts/build-app.sh 1.8.8
+
+# Linux: run in place, or build the release tarball in linux/build/
+cd linux && python3 -m aigym
+linux/package.sh 1.8.8
 ```
 
 ## Privacy
 
 Datasets, runs and evidence stay in your profile folder. Model connections must use loopback addresses
 (`localhost` or `127.0.0.1`). AI Gym goes online only when you ask it to: searching or downloading models
-from Hugging Face, installing a llama.cpp build from GitHub, or installing a Python environment from the
-official PyTorch, AMD and PyPI package indexes (the last three on Windows). No telemetry.
+from Hugging Face, or, on Windows, installing a llama.cpp build from GitHub or a Python environment from the
+official PyTorch, AMD and PyPI package indexes. No telemetry.
 
 ## License
 

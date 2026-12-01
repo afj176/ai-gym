@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Gym · Practice makes possibility</title>
-<meta name="description" content="AI Gym is a free app for practising with local AI on Windows, macOS and Linux: review JSONL datasets, train LoRA adapters on your own computer, and compare held-out answers from two models, with every result kept on your machine.">
+<meta name="description" content="AI Gym is a free, native app for Windows, macOS and Linux for practising with local AI: review JSONL datasets, train LoRA adapters on your own computer, and compare held-out answers from two models, with every result kept on your machine.">
 <link rel="canonical" href="https://ai-gym.site/">
 <meta name="theme-color" content="#F3F4F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11141C" media="(prefers-color-scheme: dark)">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI Gym">
 <meta property="og:title" content="AI Gym · Practice makes possibility">
-<meta property="og:description" content="Local AI practice for Windows, macOS and Linux: datasets, LoRA training and side-by-side model comparisons that stay on your machine.">
+<meta property="og:description" content="Native local AI practice for Windows, macOS and Linux: datasets, LoRA training and side-by-side model comparisons that stay on your machine.">
 <meta property="og:url" content="https://ai-gym.site/">
 <meta property="og:image" content="https://ai-gym.site/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -20,15 +20,15 @@
 <meta property="og:image:alt" content="Scope, AI Gym's friendly oscilloscope, waving beside the AI Gym Home screen">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="AI Gym · Practice makes possibility">
-<meta name="twitter:description" content="Local AI practice for Windows, macOS and Linux: datasets, LoRA training and side-by-side model comparisons that stay on your machine.">
+<meta name="twitter:description" content="Native local AI practice for Windows, macOS and Linux: datasets, LoRA training and side-by-side model comparisons that stay on your machine.">
 <meta name="twitter:image" content="https://ai-gym.site/assets/og-image.png">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" href="favicon-32x32.png" type="image/png" sizes="32x32">
 <link rel="icon" href="favicon-16x16.png" type="image/png" sizes="16x16">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preload" href="assets/fonts/Manrope.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="styles.css">
-<script src="app.js" defer></script>
+<link rel="stylesheet" href="styles.css?v=1.8.8b">
+<script src="app.js?v=1.8.8b" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -42,7 +42,6 @@
     <nav aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#screenshots">Screenshots</a>
-      <a href="#platforms">Platforms</a>
       <a href="#download">Download</a>
     </nav>
     <a class="gh" href="https://github.com/afj176/ai-gym">
@@ -57,17 +56,22 @@
     <div class="wrap hero-grid">
       <img class="scope" src="assets/scope-hero.png" alt="Scope, AI Gym's friendly oscilloscope, waving hello" width="640" height="434">
       <div class="hero-copy">
-        <p class="eyebrow">Local AI practice for Windows, macOS and Linux</p>
+        <p class="eyebrow">Native on Windows, macOS and Linux</p>
         <h1 id="hero-title">Practice makes possibility.</h1>
-        <p class="lede">Shape a dataset, train an adapter, compare held-out answers from two models, and keep the evidence on your own machine.</p>
+        <p class="lede">Shape a dataset, train an adapter, compare held-out answers from two models, and keep the evidence on your own machine. A native app on each platform, with the same workflows and files.</p>
         <div class="ctas">
-          <a class="btn primary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-Setup-x64.exe">
+          <a class="btn primary" id="hero-download" href="#download">
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10 2a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L9 11.6V3a1 1 0 0 1 1-1ZM4 16a1 1 0 1 0 0 2h12a1 1 0 1 0 0-2H4Z"/></svg>
-            Download for Windows
+            <span id="hero-download-label">Download AI Gym</span>
           </a>
-          <a class="btn secondary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-win-x64.zip">Portable ZIP</a>
+          <a class="btn secondary" href="#download">All platforms</a>
         </div>
-        <p class="fine">Version <span data-version>1.8.8</span> · Installer <span data-size="setup">91 MB</span> · ZIP <span data-size="zip">105 MB</span> · Windows x64 · free · <a href="#platforms">macOS and Linux previews</a></p>
+        <ul class="os-strip" aria-label="Supported platforms">
+          <li>Windows 10 and 11</li>
+          <li>macOS 14 or later</li>
+          <li>Linux with GTK 4</li>
+        </ul>
+        <p class="fine">Version <span data-version>1.8.8</span> · free and open source · MIT</p>
       </div>
     </div>
     <div class="wrap">
@@ -103,7 +107,7 @@
         <li class="card">
           <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg></span>
           <h3>Your models, your runtimes</h3>
-          <p>Scan folders for GGUF and Transformers models, start them with llama.cpp or Python, download from Hugging Face, or connect to a server already running on localhost.</p>
+          <p>Scan folders for GGUF and Transformers models, start them with llama.cpp or Python, or connect to an OpenAI-compatible server already running on localhost.</p>
         </li>
         <li class="card">
           <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M10 16h4"/></svg></span>
@@ -111,9 +115,14 @@
           <p>A local chat model plans a small experiment from a fixed set of tools. Nothing runs until you approve each step.</p>
         </li>
         <li class="card">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+          <h3>Native everywhere, same files</h3>
+          <p>WinUI on Windows, SwiftUI on macOS, GTK 4 on Linux. Datasets, bundles, comparisons and experiments use one format, so they move between computers.</p>
+        </li>
+        <li class="card">
           <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
           <h3>Private by default</h3>
-          <p>Everything is plain files in your profile folder, and model connections must stay on your own computer. AI Gym goes online only when you search for or download a model, or set up an optional runtime.</p>
+          <p>Everything is plain files in your profile folder, and model connections must stay on your own computer. API keys stay in your system's keychain. No telemetry.</p>
         </li>
       </ul>
     </div>
@@ -125,73 +134,96 @@
       <h2 id="shots-title">A closer look</h2>
       <div class="gallery">
         <figure class="shot wide">
-          <img src="assets/compare.png" alt="Compare models: the base model answers a held-out prompt generically while the model with the support adapter gives the expected answer, with latency and finish reason beside each" width="1600" height="1004" loading="lazy" decoding="async">
-          <figcaption><strong>Compare models.</strong> The base model against the same model with a trained adapter, on the same held-out prompts.</figcaption>
+          <img src="assets/compare.png" alt="Compare models on Windows: the base model answers a held-out prompt generically while the model with the support adapter gives the expected answer, with latency and finish reason beside each" width="1600" height="1004" loading="lazy" decoding="async">
+          <figcaption><strong>Compare models</strong> <span class="os-tag">Windows</span> The base model against the same model with a trained adapter, on the same held-out prompts.</figcaption>
         </figure>
         <figure class="shot">
-          <img src="assets/training.png" alt="Training lab: a run paused at checkpoint 12 of 40, with Scope resting in the run header and peeking over a falling loss chart" width="1600" height="1004" loading="lazy" decoding="async">
-          <figcaption><strong>Training lab.</strong> A run paused at a checkpoint, ready to resume, with its loss curves.</figcaption>
+          <img src="assets/linux-training.png" alt="Training lab on Linux: a run paused at checkpoint 12 of 40, with Scope resting in the run header and peeking over a falling loss chart" width="1310" height="850" loading="lazy" decoding="async">
+          <figcaption><strong>Training lab</strong> <span class="os-tag">Linux</span> A run paused at a checkpoint, ready to resume, with its loss curves.</figcaption>
         </figure>
         <figure class="shot">
-          <img src="assets/datasets.png" alt="Datasets: a 12-example dataset with its train and held-out split, source fingerprint and an example conversation" width="1600" height="1004" loading="lazy" decoding="async">
-          <figcaption><strong>Datasets.</strong> The split, the source fingerprint and every conversation.</figcaption>
+          <img src="assets/linux-datasets.png" alt="Datasets on Linux: a 12-example dataset with its train and held-out split, source fingerprint and an example conversation" width="1310" height="850" loading="lazy" decoding="async">
+          <figcaption><strong>Datasets</strong> <span class="os-tag">Linux</span> The split, the source fingerprint and every conversation.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/training.png" alt="Training lab on Windows: the same paused run, with Scope resting in the run header and peeking over the loss chart" width="1600" height="1004" loading="lazy" decoding="async">
+          <figcaption><strong>The same run on Windows</strong> <span class="os-tag">Windows</span> Every client reads the same run, dataset and evidence files.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/linux-lab.png" alt="Agent lab on Linux: a planned experiment waiting for review of its next step, with Scope holding a checklist" width="1310" height="850" loading="lazy" decoding="async">
+          <figcaption><strong>Agent lab</strong> <span class="os-tag">Linux</span> Each step shows its tool and exact arguments before it runs.</figcaption>
         </figure>
       </div>
-    </div>
-  </section>
-
-  <section class="section alt" id="platforms" aria-labelledby="platforms-title">
-    <div class="wrap">
-      <p class="eyebrow">Platforms</p>
-      <h2 id="platforms-title">One app, three native clients</h2>
-      <ul class="platforms" role="list">
-        <li class="platform">
-          <h3>Windows <span class="badge">Release</span></h3>
-          <p>The reference app: WinUI 3, with managed llama.cpp and Python runtimes, GPU detection and Hugging Face downloads.</p>
-          <a href="#download">Download for Windows</a>
-        </li>
-        <li class="platform">
-          <h3>macOS <span class="badge preview">Preview</span></h3>
-          <p>A native SwiftUI app for macOS 14 or later. Same workflows, same files, same Scope. Bring your own llama.cpp and Python; training runs on the CPU.</p>
-          <a href="https://github.com/afj176/ai-gym#macos-preview">Build from source</a>
-        </li>
-        <li class="platform">
-          <h3>Linux <span class="badge preview">Preview</span></h3>
-          <p>A native GTK 4 and libadwaita app. Same workflows, same files, same Scope, with your own llama.cpp and Python (CPU or CUDA).</p>
-          <a href="https://github.com/afj176/ai-gym#linux-preview">Install from source</a>
-        </li>
-      </ul>
-      <figure class="shot">
-        <img src="assets/linux-training.png" alt="AI Gym on Linux: the Training lab with a paused run, Scope resting in the run header and peeking over the loss chart" width="1310" height="850" loading="lazy" decoding="async">
-        <figcaption><strong>AI Gym on Linux.</strong> The same Training lab, Scope included, reading the same run files as Windows.</figcaption>
-      </figure>
     </div>
   </section>
 
   <section class="section" id="download" aria-labelledby="download-title">
     <div class="wrap">
-      <div class="download">
-        <div>
-          <p class="eyebrow">Download</p>
-          <h2 id="download-title">Get AI Gym <span data-version>1.8.8</span></h2>
-          <p>Free for Windows x64. Pick the installer for a normal per-user install, or the ZIP to run it from any folder.</p>
-          <div class="ctas">
-            <a class="btn primary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-Setup-x64.exe">
-              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10 2a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L9 11.6V3a1 1 0 0 1 1-1ZM4 16a1 1 0 1 0 0 2h12a1 1 0 1 0 0-2H4Z"/></svg>
-              Download for Windows
-            </a>
-            <a class="btn secondary" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-win-x64.zip">Portable ZIP</a>
-          </div>
-          <p class="fine">Installer <span data-size="setup">91 MB</span> · ZIP <span data-size="zip">105 MB</span> · <a href="https://github.com/afj176/ai-gym/releases">All releases</a></p>
+      <div class="dl-head">
+        <p class="eyebrow">Download</p>
+        <h2 id="download-title">Get AI Gym <span data-version>1.8.8</span></h2>
+        <p class="dl-sub">Free and open source. Pick your platform: the same app, workflows and files on each.</p>
+        <div class="os-switch" role="tablist" aria-label="Platform">
+          <button role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="true" data-tab="windows">Windows</button>
+          <button role="tab" id="tab-mac" aria-controls="panel-mac" aria-selected="false" data-tab="mac" tabindex="-1">macOS</button>
+          <button role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="false" data-tab="linux" tabindex="-1">Linux</button>
         </div>
-        <dl class="reqs">
-          <div><dt>Windows</dt><dd>Windows 11 x64 for the installer. The portable ZIP also runs on Windows 10 version 2004 or later.</dd></div>
-          <div><dt>Models</dt><dd>Bring your own. Point AI Gym at GGUF or Transformers models, with llama.cpp's <code>llama-server</code> and/or Python (PyTorch, Transformers, PEFT) for training. Nothing is bundled.</dd></div>
-          <div><dt>macOS and Linux</dt><dd>Previews built from source. Datasets, bundles, comparisons and experiments move between all three. See <a href="https://github.com/afj176/ai-gym#macos-preview">macOS</a> and <a href="https://github.com/afj176/ai-gym#linux-preview">Linux</a>.</dd></div>
-          <div><dt>First run</dt><dd>Builds are not code-signed yet, so SmartScreen may warn. Choose <strong>More info → Run anyway</strong>.</dd></div>
-          <div><dt>Checksums</dt><dd>SHA-256 files are attached to each release.</dd></div>
-        </dl>
       </div>
+
+      <div class="dl-panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" data-os="windows">
+        <div class="dl-main">
+          <h3>AI Gym for Windows</h3>
+          <p class="dl-meta">Windows 10 version 2004 or later · x64 · WinUI 3</p>
+          <div class="ctas">
+            <a class="btn primary" data-asset="setup" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-Setup-x64.exe">Download installer <span class="size" data-size="setup"></span></a>
+            <a class="btn secondary" data-asset="zip" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-win-x64.zip">Portable ZIP <span class="size" data-size="zip"></span></a>
+          </div>
+          <p class="dl-fine">Not code-signed yet. If SmartScreen warns, choose More info → Run anyway.</p>
+        </div>
+        <ol class="steps">
+          <li><strong>Install</strong> per user, no admin rights. Or unzip the portable build anywhere.</li>
+          <li><strong>Start a model.</strong> AI Gym finds your GPU and offers the right llama.cpp and Python runtimes.</li>
+          <li><strong>Import a dataset</strong> and follow Scope through the practice loop.</li>
+        </ol>
+      </div>
+
+      <div class="dl-panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" data-os="mac" hidden>
+        <div class="dl-main">
+          <h3>AI Gym for macOS</h3>
+          <p class="dl-meta">macOS 14 Sonoma or later · Apple silicon and Intel · SwiftUI</p>
+          <div class="ctas">
+            <a class="btn primary" data-asset="mac" data-fallback="https://github.com/afj176/ai-gym#macos" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-macOS.zip">Download for Mac <span class="size" data-size="mac"></span></a>
+          </div>
+          <p class="dl-fine">Not notarized yet. The first time, Control-click the app and choose Open.</p>
+        </div>
+        <ol class="steps">
+          <li><strong>Unzip</strong> and move AI Gym to Applications.</li>
+          <li><strong>Add runtimes:</strong> <code>brew install llama.cpp</code>, plus a Python with PyTorch, Transformers and PEFT for training.</li>
+          <li><strong>Import a dataset</strong> and follow Scope through the practice loop.</li>
+        </ol>
+      </div>
+
+      <div class="dl-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" data-os="linux" hidden>
+        <div class="dl-main">
+          <h3>AI Gym for Linux</h3>
+          <p class="dl-meta">Ubuntu 24.04, Fedora 40 or newer · GTK 4 and libadwaita</p>
+          <div class="ctas">
+            <a class="btn primary" data-asset="linux" data-fallback="https://github.com/afj176/ai-gym#linux" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-linux.tar.gz">Download for Linux <span class="size" data-size="linux"></span></a>
+          </div>
+          <p class="dl-fine">Needs Python 3.10+, PyGObject, GTK 4 and libadwaita from your distribution.</p>
+        </div>
+        <ol class="steps">
+          <li><strong>Extract</strong> and run <code>./install.sh</code>. It installs per user, no root needed.</li>
+          <li><strong>Add runtimes:</strong> <code>llama-server</code> and a Python with PyTorch, Transformers and PEFT.</li>
+          <li><strong>Open AI Gym</strong> from your app menu and import a dataset.</li>
+        </ol>
+      </div>
+
+      <ul class="dl-facts" role="list">
+        <li><strong>Bring your own models.</strong> GGUF or Transformers, never bundled.</li>
+        <li><strong>Portable data.</strong> Datasets and evidence open on any platform.</li>
+        <li><strong>Verified.</strong> SHA-256 sums with every <a href="https://github.com/afj176/ai-gym/releases">release</a>, or <a href="https://github.com/afj176/ai-gym#build-from-source">build it yourself</a>.</li>
+      </ul>
     </div>
   </section>
 </main>
@@ -200,7 +232,7 @@
   <div class="wrap foot-inner">
     <div>
       <p><a href="https://github.com/afj176/ai-gym">github.com/afj176/ai-gym</a></p>
-      <p class="muted">Windows, macOS and Linux · <a href="https://github.com/afj176/ai-gym/blob/main/LICENSE">MIT License</a></p>
+      <p class="muted">Windows · macOS · Linux · <a href="https://github.com/afj176/ai-gym/blob/main/LICENSE">MIT License</a></p>
     </div>
     <nav aria-label="Sibling apps" class="siblings">
       <a href="https://dbcowboy.site">DB Cowboy</a>

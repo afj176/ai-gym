@@ -1,8 +1,8 @@
 # Third-party notices
 
-The website uses Manrope under the SIL Open Font License 1.1. Its license is included in licenses/LICENSE-Manrope.txt in application releases and windows/licenses/LICENSE-Manrope.txt in source. Native controls use Windows system fonts.
+The website uses Manrope under the SIL Open Font License 1.1. Its license is included in licenses/LICENSE-Manrope.txt in application releases and windows/licenses/LICENSE-Manrope.txt in source. Each app uses its platform's system fonts for native controls.
 
-The application uses Microsoft .NET and Windows App SDK. Their license and third-party notices remain in the release payload. The Windows packages include the llama.cpp CPU serving runtime under the MIT license, included alongside the binary in `model-runtime/llama.cpp/`. Managed Vulkan and NVIDIA CUDA builds come from the official llama.cpp releases on demand. Model weights retain their own licenses and are configured separately.
+The Windows app uses Microsoft .NET and the Windows App SDK. Their license and third-party notices remain in the release payload. The Windows packages include the llama.cpp CPU serving runtime under the MIT license, included alongside the binary in `model-runtime/llama.cpp/`. Managed Vulkan and NVIDIA CUDA builds come from the official llama.cpp releases on demand. Model weights retain their own licenses and are configured separately.
 
 The Windows Python bootstrap contains Astral uv under the MIT option of its dual license and CPython from Astral python-build-standalone. The uv license is beside the executable. The CPython archive carries the Python Software Foundation license and bundled notices. Installed Python packages retain their own license metadata.
 

@@ -1,10 +1,10 @@
 # AI Gym shared contracts
 
-The Windows app is the reference. The macOS and Linux apps read and write the same profile files, drive the same Python helpers in `shared/runtime`, and show Scope from `shared/brand`. Golden cases are in `shared/fixtures`. When this file and the Windows source disagree, the Windows source wins: fix this file, regenerate fixtures, and rerun every client's checks.
+AI Gym for Windows, macOS and Linux reads and writes the same profile files, drives the same Python helpers in `shared/runtime`, and shows Scope from `shared/brand`. This file is the contract all three follow. Golden cases in `shared/fixtures` are generated from the .NET implementation and must be reproduced byte for byte by the Python and Swift clients. A change to a format updates this file, all three apps and the fixtures together.
 
 ```
-dotnet run --project shared/tools/FixtureGen -- shared/fixtures/datasets   # regenerate from Windows
-python shared/tools/check_brand.py                                          # palettes and poses match Windows
+dotnet run --project shared/tools/FixtureGen -- shared/fixtures/datasets   # regenerate the golden cases
+python shared/tools/check_brand.py                                          # shared palettes and poses match the Windows source
 ```
 
 ## JSON rules

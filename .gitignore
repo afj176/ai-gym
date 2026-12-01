@@ -14,3 +14,4 @@ crash.txt
 .build/
 macos/build/
 linux/.shots/
+linux/build/
