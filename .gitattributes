@@ -7,3 +7,7 @@
 *.ttf binary
 *.pdf binary
 *.bmp binary
+# Golden cases are compared byte for byte (one deliberately uses CRLF and a BOM).
+shared/fixtures/** -text
+# Shell scripts run on macOS and Linux.
+*.sh text eol=lf
