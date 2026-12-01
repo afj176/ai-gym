@@ -165,7 +165,12 @@ public enum Models {
 
     public static func freePort() throws -> Int {
         for port in ports {
+            // SOCK_STREAM is a plain Int32 on macOS and an enum in glibc.
+            #if canImport(Darwin)
+            let fd = socket(AF_INET, SOCK_STREAM, 0)
+            #else
             let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+            #endif
             guard fd >= 0 else { continue }
             defer { close(fd) }
             var address = sockaddr_in()
