@@ -146,7 +146,7 @@ def main():
         torch.set_num_threads(4)
         if quant:
             if family(args.device) not in ("cpu", "cuda") or api and getattr(torch.version, "hip", None):
-                raise ValueError("Packed GPTQ/AWQ serving supports CPU or NVIDIA CUDA in the Windows runtime.")
+                raise ValueError("Packed GPTQ/AWQ serving supports CPU or NVIDIA CUDA.")
             try:
                 import gptqmodel
                 import optimum.gptq

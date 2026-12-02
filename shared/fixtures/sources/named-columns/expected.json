@@ -1,0 +1,155 @@
+{
+  "file": "briefed.jsonl",
+  "format": "JSONL",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "D20B1F2EEE8158A51B3B425658807170162A9EA493FF53959A543AD6EDA497CD",
+  "columns": [
+    "conversation_id",
+    "instruction",
+    "client_question",
+    "agent_answer",
+    "refined_agent_answer"
+  ],
+  "rows": 2,
+  "cells": [
+    [
+      "a1",
+      "You are an agent at Acme.",
+      "Where is my card?",
+      "It ships today.",
+      "It ships today!"
+    ],
+    [
+      "a2",
+      "You are an agent at Beta.",
+      "Can I close my account?",
+      "Yes, from Settings.",
+      "Yes."
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "conversation_id",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    },
+    {
+      "Name": "instruction",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 25
+    },
+    {
+      "Name": "client_question",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 23
+    },
+    {
+      "Name": "agent_answer",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 19
+    },
+    {
+      "Name": "refined_agent_answer",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 15
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "client_question",
+      "InputColumn": null,
+      "AssistantColumn": "agent_answer",
+      "SystemColumn": "instruction",
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "client_question looks like the prompt and agent_answer like the reply, with instruction as the system prompt.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "client_question",
+    "InputColumn": null,
+    "AssistantColumn": "agent_answer",
+    "SystemColumn": "instruction",
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 2,
+    "examples": 2,
+    "Removed": {},
+    "contentHash": "959E4AFC8AEC869130F018982D9A5BF296E00F6810E1AB08DDE4262BDACDE5C5"
+  },
+  "check": {
+    "Converted": 2,
+    "Duplicates": 0,
+    "Passed": 2,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 1,
+    "HeldOut": 1,
+    "Bytes": 418,
+    "LongestCharacters": 67,
+    "examples": 2,
+    "contentHash": "959E4AFC8AEC869130F018982D9A5BF296E00F6810E1AB08DDE4262BDACDE5C5",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

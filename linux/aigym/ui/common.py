@@ -1,6 +1,8 @@
 """Widgets shared by every page: cards, headings, Scope poses, background work and palette CSS."""
 from __future__ import annotations
 
+import dataclasses
+import re
 import threading
 import traceback
 from typing import Any, Callable
@@ -14,6 +16,12 @@ from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from .. import brand  # noqa: E402
 
 
+def hand_over(fn: Callable[[], Any]) -> None:
+    """Runs fn once on the main loop, from any thread and in order. Not at idle priority: GTK's redraws outrank that, so on a
+    slow computer an animating spinner would keep the result from ever arriving."""
+    GLib.idle_add(lambda: (fn(), False)[1], priority=GLib.PRIORITY_DEFAULT)
+
+
 def run_async(work: Callable[[], Any], done: Callable[[Any], None] | None = None, failed: Callable[[Exception], None] | None = None) -> threading.Thread:
     """Run work on a thread and hand the result or error back on the main loop."""
     def body() -> None:
@@ -22,17 +30,28 @@ def run_async(work: Callable[[], Any], done: Callable[[Any], None] | None = None
         except Exception as error:  # noqa: BLE001 - shown to the user by the caller
             traceback.print_exc()
             if failed:
-                GLib.idle_add(lambda: (failed(error), False)[1])
+                # Bind the error now: Python unbinds the except variable when the block ends.
+                hand_over(lambda caught=error: failed(caught))
             return
         if done:
-            GLib.idle_add(lambda: (done(result), False)[1])
+            hand_over(lambda: done(result))
     thread = threading.Thread(target=body, daemon=True)
     thread.start()
     return thread
 
 
 def on_main(fn: Callable[..., Any], *args: Any) -> None:
-    GLib.idle_add(lambda: (fn(*args), False)[1])
+    hand_over(lambda: fn(*args))
+
+
+def friendly_name(name: str) -> str:
+    """ModelLibraryCard.FriendlyName: "Qwen3-4B-Instruct-2507-Q4_K_M" reads "Qwen3-4B Instruct-2507", "Phi-3-mini-4B" "Phi-3-mini · 4B"."""
+    short = name[name.rfind("/") + 1:]
+    quant = re.match(r"^(.*?)-(?:UD-)?(?:Q\d[A-Za-z0-9_]*|IQ\d[A-Za-z0-9_]*)$", short)
+    if quant:
+        short = quant.group(1)
+    short = short.replace("-Instruct", " Instruct")
+    return re.sub(r"-(\d+(?:\.\d+)?[BM])(?=-|$)", r" · \1", short)
 
 
 def heading(text: str, size: int = 18) -> Gtk.Label:
@@ -235,8 +254,28 @@ class Notice(Gtk.Revealer):
         self.set_reveal_child(True)
 
 
-def css_for(palette: brand.Palette, dark: bool) -> str:
-    c = palette.dark if dark else palette.light
+# High contrast follows the system's contrast colours (Fluent.FollowContrast on Windows): no palette colours are
+# defined, and AI Gym's own surfaces use the theme's named colours.
+CONTRAST = {"canvas": "@window_bg_color", "panel": "@view_bg_color", "chrome": "@headerbar_bg_color", "raised": "@card_bg_color",
+            "tint": "@window_bg_color", "ink": "@window_fg_color", "muted": "@window_fg_color", "border": "@window_fg_color",
+            "accent": "@accent_color", "onAccent": "@accent_fg_color", "success": "@success_color", "warning": "@warning_color",
+            "danger": "@error_color", "heldOut": "@warning_color"}
+
+
+def css_for(palette: brand.Palette, dark: bool, high_contrast: bool = False) -> str:
+    c = CONTRAST if high_contrast else palette.dark if dark else palette.light
+    rules = _rules(c)
+    if high_contrast:
+        # Selection and the hero card keep a visible edge instead of a tint.
+        return rules + """
+.gym-sidebar row:selected { background: @accent_bg_color; color: @accent_fg_color; }
+.gym-hero { border: 2px solid @window_fg_color; }
+.gym-pill { border: 1px solid @window_fg_color; }
+"""
+    return _defines(c) + rules
+
+
+def _defines(c: dict[str, str]) -> str:
     return f"""
 @define-color accent_bg_color {c['accent']};
 @define-color accent_fg_color {c['onAccent']};
@@ -260,6 +299,11 @@ def css_for(palette: brand.Palette, dark: bool) -> str:
 @define-color warning_color {c['warning']};
 @define-color error_color {c['danger']};
 @define-color borders {c['border']};
+"""
+
+
+def _rules(c: dict[str, str]) -> str:
+    return f"""
 .gym-page, .gym-shell {{ background: {c['canvas']}; color: {c['ink']}; }}
 .gym-sidebar {{ background: {c['chrome']}; }}
 .gym-sidebar row {{ border-radius: 8px; margin: 1px 8px; padding: 6px 10px; }}
@@ -290,11 +334,15 @@ def css_for(palette: brand.Palette, dark: bool) -> str:
 .gym-message {{ background: {c['raised']}; border-radius: 10px; padding: 10px 12px; }}
 .gym-split-train {{ background: {c['accent']}; border-radius: 6px; min-height: 10px; }}
 .gym-split-held {{ background: {c['heldOut']}; border-radius: 6px; min-height: 10px; }}
+.gym-strong {{ font-weight: 600; }}
+.gym-good {{ color: {c['success']}; }}
+.gym-warn {{ color: {c['warning']}; }}
 """
 
 
 class Theme:
-    """Applies appearance.json: Auto/Light/Dark, one of five palettes and reduced motion."""
+    """Applies appearance.json: Auto/Light/Dark, one of five palettes and reduced motion. High contrast follows the
+    system's contrast colours instead of the palette."""
 
     def __init__(self) -> None:
         self.preferences = brand.Appearance.load()
@@ -304,10 +352,17 @@ class Theme:
         Gtk.StyleContext.add_provider_for_display(display, self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.manager = Adw.StyleManager.get_default()
         self.manager.connect("notify::dark", lambda *_: self.refresh())
+        self.manager.connect("notify::high-contrast", lambda *_: self.refresh())
         self.apply()
 
     @property
+    def high_contrast(self) -> bool:
+        return bool(self.manager.get_high_contrast())
+
+    @property
     def colors(self) -> dict[str, str]:
+        if self.high_contrast:
+            return contrast_colors(self.manager.get_dark())
         palette = brand.find_palette(self.preferences.palette)
         return palette.dark if self.manager.get_dark() else palette.light
 
@@ -320,16 +375,40 @@ class Theme:
         self.refresh()
 
     def refresh(self) -> None:
-        css = css_for(brand.find_palette(self.preferences.palette), self.manager.get_dark())
+        css = css_for(brand.find_palette(self.preferences.palette), self.manager.get_dark(), self.high_contrast)
         if hasattr(self.provider, "load_from_string"):
             self.provider.load_from_string(css)
         else:
             self.provider.load_from_data(css, -1)
-        for listener in self.listeners:
+        self.changed()
+
+    def changed(self) -> None:
+        for listener in list(self.listeners):
             listener()
 
     def update(self, **changes: Any) -> None:
-        for key, value in changes.items():
-            setattr(self.preferences, key, value)
-        self.preferences.save()
+        """Saves, then applies. An unreadable appearance.json raises ValueError and nothing changes."""
+        if not self.preferences.readable:
+            raise ValueError("Repair appearance.json before changing appearance.")
+        candidate = dataclasses.replace(self.preferences, **changes)
+        candidate.save()
+        self.preferences = candidate
         self.apply()
+
+
+def contrast_colors(dark: bool) -> dict[str, str]:
+    """The palette keys filled from the high-contrast theme's named colours, for what AI Gym paints itself (charts)."""
+    fallback = {"window_bg_color": "#000000" if dark else "#ffffff", "window_fg_color": "#ffffff" if dark else "#000000",
+                "view_bg_color": "#000000" if dark else "#ffffff", "headerbar_bg_color": "#000000" if dark else "#ffffff",
+                "card_bg_color": "#000000" if dark else "#ffffff", "accent_color": "#78aeed" if dark else "#0b4fa3",
+                "accent_fg_color": "#000000" if dark else "#ffffff", "success_color": "#8ff0a4" if dark else "#1b6a34",
+                "warning_color": "#f8e45c" if dark else "#7a5300", "error_color": "#ff7b63" if dark else "#a51d2d"}
+    probe = Gtk.Label()
+    resolved: dict[str, str] = {}
+    for name, value in fallback.items():
+        try:
+            found, rgba = probe.get_style_context().lookup_color(name)
+        except Exception:  # noqa: BLE001 - lookup_color is deprecated; the fallback is the high-contrast default
+            found = False
+        resolved[name] = (f"#{round(rgba.red * 255):02x}{round(rgba.green * 255):02x}{round(rgba.blue * 255):02x}" if found else value)
+    return {key: resolved[ref[1:]] if ref.startswith("@") and ref[1:] in resolved else resolved["window_fg_color"] for key, ref in CONTRAST.items()}

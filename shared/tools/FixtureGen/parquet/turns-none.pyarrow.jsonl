@@ -1,0 +1,5 @@
+{"columns": ["ticket_id", "sent_at", "speaker", "text"], "rows": 4, "sha256": "4F531D9E1B13278F0DAD73D27A30F3E4B8A79FFD58E00D2990AE6AC7E70D1B87"}
+["T-1","2025-07-01T09:14:02.000","customer","My router drops"]
+["T-1","2025-07-01T09:16:02.000","agent","Which lights are on?"]
+["T-2","2025-07-01T09:24:02.000","customer","Charged twice"]
+["T-2","2025-07-01T09:26:02.000","agent","Refunded"]

@@ -1,0 +1,138 @@
+{
+  "file": "many-all.jsonl",
+  "format": "JSONL",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "B0689EE29153324CCA837CE36062BA9B784060D7228858FE29E54C17DF8D3BCA",
+  "columns": [
+    "prompt",
+    "response",
+    "group"
+  ],
+  "rows": 303,
+  "cells": [
+    [
+      "Question 0",
+      "Answer 0",
+      "g0"
+    ],
+    [
+      "Question 1",
+      "Answer 1",
+      "g1"
+    ],
+    [
+      "Question 2",
+      "Answer 2",
+      "g2"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "prompt",
+      "Kind": "text",
+      "Distinct": 302,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 12
+    },
+    {
+      "Name": "response",
+      "Kind": "text",
+      "Distinct": 302,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 10
+    },
+    {
+      "Name": "group",
+      "Kind": "text",
+      "Distinct": 10,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "prompt",
+      "InputColumn": null,
+      "AssistantColumn": "response",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": "group",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "prompt looks like the prompt and response like the reply.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "prompt",
+    "InputColumn": null,
+    "AssistantColumn": "response",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": "group",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 1000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 303,
+    "examples": 303,
+    "Removed": {},
+    "contentHash": "6A1C55F855E46F0B54BA13231CB4A17B1DF706D1ADE6132C3AAA7FDB8A8BD90D"
+  },
+  "check": {
+    "Converted": 303,
+    "Duplicates": 1,
+    "Passed": 302,
+    "Leaks": 1,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 10,
+    "HeldOutEntities": 2,
+    "Training": 241,
+    "HeldOut": 60,
+    "Bytes": 34097,
+    "LongestCharacters": 25,
+    "examples": 301,
+    "contentHash": "E544AE5CDE0655EAB64B6EF3279089A311DCF0031A8B4CEBBF6295ACB3224EF6",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

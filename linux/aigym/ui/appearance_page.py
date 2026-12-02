@@ -34,7 +34,7 @@ def build(window):
         if group:
             toggle.set_group(group)
         group = group or toggle
-        toggle.connect("toggled", lambda t, n=name: t.get_active() and theme.update(theme=n))
+        toggle.connect("toggled", lambda t, n=name: t.get_active() and n != theme.preferences.theme and window.change_appearance(theme=n))
         toggles[name] = toggle
         modes.append(toggle)
     perch = Pose("appearance.header", 120)
@@ -56,12 +56,12 @@ def build(window):
         if palette_group:
             choice.set_group(palette_group)
         palette_group = palette_group or choice
-        choice.connect("toggled", lambda t, n=palette.name: t.get_active() and theme.update(palette=n))
+        choice.connect("toggled", lambda t, n=palette.name: t.get_active() and n != theme.preferences.palette and window.change_appearance(palette=n))
         choices[palette.name] = choice
         grid.append(choice)
 
     motion = Adw.SwitchRow(title="Reduce app motion", subtitle="Turn off animated transitions in AI Gym.")
-    motion.connect("notify::active", lambda r, _p: theme.update(reduced_motion=r.get_active()))
+    motion.connect("notify::active", lambda r, _p: r.get_active() != theme.preferences.reduced_motion and window.change_appearance(reduced_motion=r.get_active()))
     motion_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
     motion_list.add_css_class("boxed-list")
     motion_list.append(motion)
@@ -74,5 +74,7 @@ def build(window):
             motion.set_active(prefs.reduced_motion)
 
     refresh()
+    # A choice that could not be saved (appearance.json unreadable) puts every control back on the saved one.
+    theme.listeners.append(refresh)
     content = box(header, grid, motion_list, spacing=16)
     return page("Appearance", "Choose a palette and how AI Gym follows your desktop.", content), refresh

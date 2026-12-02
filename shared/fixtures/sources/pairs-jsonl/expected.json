@@ -1,0 +1,149 @@
+{
+  "file": "faq.jsonl",
+  "format": "JSONL",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "324EC491415DFEC9EC720B7D0BEF3525C41774D04718F34785DB451D6D12457A",
+  "columns": [
+    "question",
+    "answer",
+    "topic"
+  ],
+  "rows": 5,
+  "cells": [
+    [
+      "What is the return window?",
+      "30 days.",
+      "returns"
+    ],
+    [
+      "Do you ship abroad?",
+      "Yes, to 40 countries.",
+      "shipping"
+    ],
+    [
+      "  ",
+      "Blank question",
+      "returns"
+    ]
+  ],
+  "issueCount": 2,
+  "issues": [
+    {
+      "Line": 2,
+      "Message": "Not valid JSON."
+    },
+    {
+      "Line": 5,
+      "Message": "Not a JSON object."
+    }
+  ],
+  "profile": [
+    {
+      "Name": "question",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 24
+    },
+    {
+      "Name": "answer",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 20
+    },
+    {
+      "Name": "topic",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 7
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "question",
+      "InputColumn": null,
+      "AssistantColumn": "answer",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": "topic",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "question looks like the prompt and answer like the reply.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "question",
+    "InputColumn": null,
+    "AssistantColumn": "answer",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": "topic",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 5,
+    "examples": 4,
+    "Removed": {
+      "A message is blank": 1
+    },
+    "contentHash": "566C5D6583AE92964B025CDDEB0AA5D7DBA45CD6D1CE72FF61961759F90C3461"
+  },
+  "check": {
+    "Converted": 4,
+    "Duplicates": 0,
+    "Passed": 4,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 2,
+    "Bytes": 547,
+    "LongestCharacters": 44,
+    "examples": 4,
+    "contentHash": "566C5D6583AE92964B025CDDEB0AA5D7DBA45CD6D1CE72FF61961759F90C3461",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

@@ -11,7 +11,7 @@ os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_T
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=("cpu", "cuda", "xpu", "rocm"), required=True)
+    parser.add_argument("--backend", choices=("cpu", "cuda", "xpu", "rocm", "mps"), required=True)
     parser.add_argument("--gpu")
     parser.add_argument("--allow-sole-device", action="store_true")
     parser.add_argument("--training", action="store_true")

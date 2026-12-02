@@ -53,8 +53,10 @@ def main():
         legacy_marker.unlink(missing_ok=True)
         status("Creating an isolated quantized runtime…")
         venv.EnvBuilder(with_pip=True).create(target)
-        python = target / "Scripts" / "python.exe"
-        site = target / "Lib" / "site-packages"
+        # A venv's layout differs by platform: Scripts\python.exe and Lib\site-packages on Windows, bin/python and
+        # lib/pythonX.Y/site-packages elsewhere. Ask the new environment instead of guessing.
+        python = target / "Scripts" / "python.exe" if os.name == "nt" else target / "bin" / "python"
+        site = Path(subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], check=True, timeout=60, capture_output=True, text=True).stdout.strip())
         # Append the trusted, selected Python's packages after the isolated overlay. Never change the source environment.
         (site / "aigym-base.pth").write_text(str(source_site) + "\n", encoding="utf-8")
         constraints = target / "aigym-constraints.txt"

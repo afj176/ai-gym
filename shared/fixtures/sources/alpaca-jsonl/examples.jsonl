@@ -1,0 +1,4 @@
+{"entity":"translate","messages":[{"role":"user","content":"Translate to French\n\ncheese"},{"role":"assistant","content":"fromage"}]}
+{"entity":"open","messages":[{"role":"user","content":"Name a colour"},{"role":"assistant","content":"Blue"}]}
+{"entity":"translate","messages":[{"role":"user","content":"Translate to French\n\nbread"},{"role":"assistant","content":"pain"}]}
+{"entity":"open","messages":[{"role":"user","content":"Name a fruit"},{"role":"assistant","content":"Pear"}]}

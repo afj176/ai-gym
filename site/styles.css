@@ -202,7 +202,7 @@ h3 { font-family: var(--display); font-weight: 700; letter-spacing: -0.02em; }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { background: var(--yellow); color: #14110A; }
 .dl-panel { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 28px; text-align: left; padding: 32px; border-radius: 26px; background: var(--card); border: 1px solid var(--line); }
-.dl-panel[hidden] { display: none; }
+.dl-panel[hidden], .button[hidden] { display: none; }
 .dl-main { display: flex; flex-direction: column; gap: 10px; }
 .dl-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dl-panel h3 { font-size: 30px; line-height: 1.15; }

@@ -1,0 +1,136 @@
+{
+  "file": "share.json",
+  "format": "JSON",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "9C12717B23F78BF08186C44B84C3F3E8DCAD4B58C151DBE85FB76E0846C5CB93",
+  "columns": [
+    "id",
+    "conversations"
+  ],
+  "rows": 3,
+  "cells": [
+    [
+      "a",
+      "[{\u0022from\u0022:\u0022system\u0022,\u0022value\u0022:\u0022Brief.\u0022},{\u0022from\u0022:\u0022human\u0022,\u0022value\u0022:\u0022Hi\u0022},{\u0022from\u0022:\u0022gpt\u0022,\u0022value\u0022:\u0022Hello\u0022}]"
+    ],
+    [
+      "b",
+      "[{\u0022from\u0022:\u0022human\u0022,\u0022value\u0022:\u0022Bye\u0022},{\u0022from\u0022:\u0022gpt\u0022,\u0022value\u0022:\u0022Goodbye\u0022},{\u0022from\u0022:\u0022tool\u0022,\u0022value\u0022:\u0022x\u0022}]"
+    ],
+    [
+      "c",
+      "[{\u0022from\u0022:\u0022human\u0022,\u0022value\u0022:\u0022Caf\\u00e9 \\ud83d\\ude42?\u0022},{\u0022from\u0022:\u0022gpt\u0022,\u0022value\u0022:\u0022Oui \u003Cb\u003E\u0026\u003C/b\u003E\u0022}]"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "id",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 1
+    },
+    {
+      "Name": "conversations",
+      "Kind": "list",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 93
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "ShareGPT",
+      "MessagesColumn": "conversations",
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {
+        "system": "system",
+        "human": "user",
+        "gpt": "assistant",
+        "tool": "skip"
+      },
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The conversations column holds lists of from / value turns.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "ShareGPT",
+    "MessagesColumn": "conversations",
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {
+      "system": "system",
+      "human": "user",
+      "gpt": "assistant",
+      "tool": "skip"
+    },
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 3,
+    "examples": 3,
+    "Removed": {},
+    "contentHash": "1D916CAF1C4BFF446F96E69D4F1A3F9939D3CDE38608A76748C42BC00C899C9D"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 3,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 1,
+    "Bytes": 453,
+    "LongestCharacters": 20,
+    "examples": 3,
+    "contentHash": "1D916CAF1C4BFF446F96E69D4F1A3F9939D3CDE38608A76748C42BC00C899C9D",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

@@ -1,0 +1,2 @@
+{"entity":"briefed.jsonl \u00B7 row 1","messages":[{"role":"system","content":"You are an agent at Acme."},{"role":"user","content":"Where is my card?"},{"role":"assistant","content":"It ships today."}]}
+{"entity":"briefed.jsonl \u00B7 row 2","messages":[{"role":"system","content":"You are an agent at Beta."},{"role":"user","content":"Can I close my account?"},{"role":"assistant","content":"Yes, from Settings."}]}

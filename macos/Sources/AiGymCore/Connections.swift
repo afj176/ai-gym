@@ -107,19 +107,41 @@ public enum Connections {
         return all.count == 8 && all.dropLast().allSatisfy { $0 == 0 } && all.last == 1
     }
 
+    /// The saved connections; an unreadable file reads as none (see `readError`) and is never saved over.
     public static func load() -> [Connection] {
-        let loaded: JSON? = (try? Store.read(file)) ?? nil
-        return (loaded?.array ?? []).filter { $0.pairs != nil }.map(Connection.from)
+        (read().json?.array ?? []).filter { $0.pairs != nil }.map(Connection.from)
     }
+
+    static func read() -> ProfileRead {
+        Store.profile(file) { value in
+            guard let items = value.array else { return "The file does not hold a list of connections." }
+            return items.allSatisfy { $0.pairs != nil || $0.isNull } ? nil : "A saved connection is not an object."
+        }
+    }
+
+    /// Windows' wording when ai-connections.json exists but cannot be read; nil when it is readable or absent.
+    public static func readError() -> String? {
+        read().error == nil ? nil : "AI settings could not be read. Existing file preserved. Repair ai-connections.json before saving."
+    }
+
+    public static let repairMessage = "Repair ai-connections.json before saving; existing file preserved."
 
     public static func saveAll(_ items: [Connection]) throws {
         lock.lock(); defer { lock.unlock() }
+        if read().error != nil { throw LabError(repairMessage) }
         try Store.write(file, .array(items.map(\.json)))
     }
 
     /// Others first, then the changed or added one, as Windows writes it.
     public static func upsert(_ connection: Connection) throws {
         try saveAll(load().filter { $0.id != connection.id } + [connection])
+    }
+
+    /// Saves a checked connection in its place, as Windows writes a check result.
+    public static func replace(_ connection: Connection) throws {
+        let items = load()
+        guard items.contains(where: { $0.id == connection.id }) else { return try upsert(connection) }
+        try saveAll(items.map { $0.id == connection.id ? connection : $0 })
     }
 
     public static func remove(_ id: String) throws {
@@ -164,14 +186,17 @@ public enum Connections {
         return request
     }
 
-    public static func request(_ endpoint: String, _ method: String, _ path: String, key: String = "", body: JSON? = nil, timeout: TimeInterval = 60, limit: Int = 32 << 20) throws -> JSON? {
+    public static func request(_ endpoint: String, _ method: String, _ path: String, key: String = "", body: JSON? = nil, timeout: TimeInterval = 60, limit: Int = 32 << 20,
+                               cancelled: Cancellation? = nil) throws -> JSON? {
         let request = try makeRequest(endpoint, method, path, key: key, body: body, timeout: timeout)
         let urlSession = session(timeout: timeout)
         defer { urlSession.finishTasksAndInvalidate() }
         let done = DispatchSemaphore(value: 0)
         final class Box: @unchecked Sendable { var data: Data?; var response: URLResponse?; var error: Error? }
         let box = Box()
-        urlSession.dataTask(with: request) { data, response, error in box.data = data; box.response = response; box.error = error; done.signal() }.resume()
+        let task = urlSession.dataTask(with: request) { data, response, error in box.data = data; box.response = response; box.error = error; done.signal() }
+        cancelled?.onCancel { task.cancel() }
+        task.resume()
         done.wait()
         if let error = box.error { throw error }
         let data = box.data ?? Data()
@@ -181,45 +206,76 @@ public enum Connections {
         return data.isEmpty ? nil : try JSONParser.parse(data: data)
     }
 
+    public static let modelRequired = "Choose or enter the exact model ID before testing inference."
+
+    /// A check that did not get a usable answer, in LocalAiClient.Check's words.
     static func failure(_ error: Error) -> (String, String) {
         if let http = error as? HTTPError {
-            if [404, 405, 501].contains(http.status) { return ("Unavailable", "The server does not offer this (\(http.status)).") }
-            if [401, 403].contains(http.status) { return ("Failed", "The server refused the request (\(http.status)). Check the API key.") }
-            return ("Failed", "The server returned \(http.status).")
+            if [404, 405, 501].contains(http.status) {
+                return ("Unavailable", "HTTP \(http.status): this endpoint does not expose this capability in its current configuration. Other capabilities can still work. Check the server route and configuration.")
+            }
+            if [401, 403].contains(http.status) { return ("Failed", "HTTP \(http.status): check this connection's API key and server access settings.") }
+            return ("Failed", "HTTP \(http.status): the server could not complete this check. Retry or inspect its local logs.")
         }
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {
-            if ns.code == NSURLErrorTimedOut { return ("Timed out", "No answer within 60 seconds.") }
-            return ("Unreachable", "Nothing is listening at this address. Start the server and check again.")
+            if ns.code == NSURLErrorTimedOut { return ("Timed out", "No completed response within 60 seconds; model load time may contribute.") }
+            return ("Unreachable", "Could not complete a connection to the local endpoint. Check its address, TLS and server state.")
         }
-        return ("Invalid response", String("\(error)".prefix(500)))
+        return ("Invalid response", "The response did not match the expected capability format, or exceeded the response limit.")
+    }
+
+    /// DescribeResponse for an empty chat answer: why no visible text came back, and how many tokens the server reported.
+    static func emptyDetail(_ finish: String?, _ data: JSON?) -> String {
+        var detail: String
+        switch finish {
+        case "stop"?: detail = "The model stopped before returning any visible assistant text."
+        case "length"?: detail = "The model used its answer budget without returning visible assistant text."
+        case "content_filter"?: detail = "The server filtered the answer and returned no visible assistant text."
+        default: detail = "The model returned no visible assistant text."
+        }
+        if let tokens = data?["usage"]?["completion_tokens"]?.int, tokens >= 0 {
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            formatter.locale = Locale(identifier: "en_US")
+            detail += " The server reported \(formatter.string(from: NSNumber(value: tokens)) ?? String(tokens)) generated \(tokens == 1 ? "token" : "tokens")."
+        }
+        return detail
     }
 
     /// LocalAiClient.Check for Models or Chat; returns the record that replaces the older check for that capability.
-    public static func check(_ connection: Connection, _ capability: Capability, key: String = "") -> JSON {
+    /// Both chat probes share one 60-second deadline, and responses are limited to 1 MiB, as on Windows.
+    public static func check(_ connection: Connection, _ capability: Capability, key: String = "", cancelled: Cancellation? = nil) -> JSON {
         var state = "Passed", detail = "", models: JSON = .null
+        let deadline = Date().addingTimeInterval(60)
+        struct Malformed: Error {}
         do {
             switch capability {
             case .models:
-                let data = try request(connection.endpoint, "GET", "v1/models", key: key, limit: 1 << 20)
-                let ids = (data?["data"]?.array ?? []).map { $0["id"]?.string }
-                if ids.contains(where: { $0 == nil || Store.isBlank($0) }) { throw JSONError(description: "The server listed a model without an id.") }
+                let data = try request(connection.endpoint, "GET", "v1/models", key: key, limit: 1 << 20, cancelled: cancelled)
+                guard let listed = data?["data"]?.array else { throw Malformed() }
+                let ids = listed.map { $0["id"]?.string }
+                if ids.contains(where: { $0 == nil || Store.isBlank($0) }) { throw Malformed() }
                 var unique: [String] = []
                 for id in ids.compactMap({ $0 }) where !unique.contains(id) { unique.append(id) }
                 models = .array(unique.map { .string($0) })
-                detail = unique.isEmpty ? "The server answered but lists no model IDs." : String(("Model IDs: " + unique.joined(separator: ", ")).prefix(2000))
+                let names = ids.compactMap { $0 }.joined(separator: ", ")
+                detail = ids.isEmpty ? "Server returned no model IDs; inference remains untested." : "Model IDs: " + String(names.prefix(2000))
             case .chat:
-                guard !Store.isBlank(connection.model) else { throw JSONError(description: "Enter the exact model ID first.") }
+                guard !Store.isBlank(connection.model) else { return .object([("Capability", .int(capability.rawValue)), ("State", "Invalid response"), ("Detail", .string(modelRequired)), ("At", Store.timestamp()), ("Models", .null)]) }
                 for budget in [32, 128] {
                     let body: JSON = .object([("model", .string(connection.model)), ("messages", .array([.object([("role", "user"), ("content", "Reply with OK.")])])),
                                               ("max_tokens", .int(budget)), ("stream", false), ("temperature", 0),
                                               ("chat_template_kwargs", .object([("enable_thinking", false)])), ("reasoning_effort", "none")])
-                    let data = try request(connection.endpoint, "POST", "v1/chat/completions", key: key, body: body)
-                    let choice = data?["choices"]?.array?.first
-                    let answer = choice?["message"]?["content"]?.string ?? ""
-                    let finish = choice?["finish_reason"]?.string
-                    if !Store.isBlank(answer) { state = "Passed"; detail = "Answered a short chat request."; break }
-                    state = "Empty response"; detail = "Finished with \(finish ?? "no reason") and no text."
+                    let remaining = deadline.timeIntervalSinceNow
+                    if remaining <= 0 { throw NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut) }
+                    let data = try request(connection.endpoint, "POST", "v1/chat/completions", key: key, body: body, timeout: remaining, limit: 1 << 20, cancelled: cancelled)
+                    guard let choice = data?["choices"]?.array?.first, let message = choice["message"], message.pairs != nil else { throw Malformed() }
+                    let answer = message["content"]?.string ?? ""
+                    let finish = choice["finish_reason"]?.string
+                    if !Store.isBlank(answer) { state = "Passed"; detail = "Completed a bounded synthetic chat request. No user content was included."; break }
+                    // Some templates still generate reasoning when asked not to; retry once only when the budget ran out.
+                    state = "Empty response"; detail = emptyDetail(finish, data)
                     if finish != "length" { break }
                 }
             }
@@ -497,4 +553,7 @@ public final class Keys: @unchecked Sendable {
     }
 
     public var canRemember: Bool { KeychainStore.available }
+
+    /// Whether a key for this connection is remembered in the Keychain (the editor's "Remember" starts from this).
+    public func remembered(_ id: String) -> Bool { KeychainStore.read(id) != nil }
 }

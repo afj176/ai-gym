@@ -1,0 +1,7 @@
+{"columns": ["prompt_id", "messages", "category"], "rows": 6, "sha256": "19489F3169BE726FF04AF573728A257E1FD3C7F394DCADEB78BB5573C94760FC"}
+["p0",[{"role":"user","content":"Question 0: café 🙂?"},{"role":"assistant","content":"Answer 0"}],"Chat"]
+["p1",[{"role":"user","content":"Question 1: café 🙂?"},{"role":"assistant","content":"Answer 1"}],"Brainstorm"]
+["p2",[{"role":"user","content":"Question 2: café 🙂?"},{"role":"assistant","content":"Answer 2"}],"Chat"]
+["p3",[{"role":"user","content":"Question 3: café 🙂?"},{"role":"assistant","content":"Answer 3"}],"Chat"]
+["p4",[{"role":"user","content":"Question 4: café 🙂?"},{"role":"assistant","content":"Answer 4"}],"Brainstorm"]
+["p5",[{"role":"user","content":"Question 5: café 🙂?"},{"role":"assistant","content":"Answer 5"}],"Coding"]

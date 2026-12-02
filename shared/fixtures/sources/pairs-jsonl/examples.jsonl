@@ -1,0 +1,4 @@
+{"entity":"returns","messages":[{"role":"user","content":"What is the return window?"},{"role":"assistant","content":"30 days."}]}
+{"entity":"shipping","messages":[{"role":"user","content":"Do you ship abroad?"},{"role":"assistant","content":"Yes, to 40 countries."}]}
+{"entity":"returns","messages":[{"role":"user","content":"Can I return sale items?"},{"role":"assistant","content":"Yes, within 14 days."}]}
+{"entity":"shipping","messages":[{"role":"user","content":"do you ship abroad"},{"role":"assistant","content":"Yes, to 40 countries."}]}

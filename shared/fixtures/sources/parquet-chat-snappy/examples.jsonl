@@ -1,0 +1,6 @@
+{"entity":"Chat","messages":[{"role":"user","content":"Question 0: caf\u00E9 \uD83D\uDE42?"},{"role":"assistant","content":"Answer 0"}]}
+{"entity":"Brainstorm","messages":[{"role":"user","content":"Question 1: caf\u00E9 \uD83D\uDE42?"},{"role":"assistant","content":"Answer 1"}]}
+{"entity":"Chat","messages":[{"role":"user","content":"Question 2: caf\u00E9 \uD83D\uDE42?"},{"role":"assistant","content":"Answer 2"}]}
+{"entity":"Chat","messages":[{"role":"user","content":"Question 3: caf\u00E9 \uD83D\uDE42?"},{"role":"assistant","content":"Answer 3"}]}
+{"entity":"Brainstorm","messages":[{"role":"user","content":"Question 4: caf\u00E9 \uD83D\uDE42?"},{"role":"assistant","content":"Answer 4"}]}
+{"entity":"Coding","messages":[{"role":"user","content":"Question 5: caf\u00E9 \uD83D\uDE42?"},{"role":"assistant","content":"Answer 5"}]}

@@ -45,6 +45,24 @@ public enum Store {
     }
 
     public static func read(_ name: String) throws -> JSON? { try readJSON(url(name)) }
+
+    /// A profile file as Windows' Store.Read sees it: absent (or the JSON literal null) reads as the defaults, and a file that
+    /// does not parse or does not have the expected shape is unreadable. An unreadable file is never overwritten: every
+    /// writer of a profile file checks `profile` first and refuses until the person repairs it.
+    public static func profile(_ name: String, shape: (JSON) -> String? = { _ in nil }) -> ProfileRead {
+        let file = url(name)
+        guard FileManager.default.fileExists(atPath: file.path) else { return .missing }
+        do {
+            let value = try JSONParser.parse(data: Data(contentsOf: file))
+            if value.isNull { return .missing }
+            if let problem = shape(value) { return .unreadable(problem) }
+            return .value(value)
+        } catch let error as JSONError {
+            return .unreadable(error.description)
+        } catch {
+            return .unreadable((error as? LocalizedError)?.errorDescription ?? "\(error)")
+        }
+    }
     public static func write(_ name: String, _ value: JSON) throws { try writeJSON(value, to: url(name)) }
 
     /// DateTimeOffset as System.Text.Json writes it: seven fractional digits and an explicit offset.
@@ -87,4 +105,14 @@ public enum Store {
         while let last = scalars.last, whitespace.contains(last.value) { scalars = scalars.dropLast() }
         return String(String.UnicodeScalarView(scalars))
     }
+}
+
+/// What `Store.profile` found.
+public enum ProfileRead: Equatable {
+    case missing
+    case value(JSON)
+    case unreadable(String)
+
+    public var json: JSON? { if case let .value(v) = self { return v }; return nil }
+    public var error: String? { if case let .unreadable(e) = self { return e }; return nil }
 }

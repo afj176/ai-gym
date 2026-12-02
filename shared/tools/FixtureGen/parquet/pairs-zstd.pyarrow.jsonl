@@ -1,0 +1,5 @@
+{"columns": ["question", "answer", "ticket", "score"], "rows": 4, "sha256": "31DA3D140CE6151F9806B300D5B425A8FC06130B4D865DB0EE878DDC7516AF28"}
+["How do I reset?","Hold the button.",101,4.5]
+[null,"No question here",102,null]
+["Where is my order?","It ships today.",null,3]
+["Can I pay later?","Yes, within 30 days.",104,5]

@@ -81,19 +81,47 @@ class Appearance:
     palette: str = "Studio"
     reduced_motion: bool = False
     extra: dict | None = None
+    # The saved window placement, as Windows writes it: {"X", "Y", "Width", "Height", "Maximized"}.
+    window: dict | None = None
+    # Why appearance.json could not be read. An unreadable file is kept as it is and never overwritten.
+    error: str | None = None
+
+    @property
+    def readable(self) -> bool:
+        return self.error is None
 
     @classmethod
     def load(cls) -> "Appearance":
         try:
-            raw = store.read_json("appearance.json", {}) or {}
-        except (OSError, ValueError):
-            raw = {}
+            raw = store.read_json("appearance.json", {})
+            if raw is None:
+                raw = {}
+            if not isinstance(raw, dict):
+                raise ValueError("appearance.json does not hold an object.")
+        except (OSError, ValueError, UnicodeDecodeError) as error:
+            return cls(error=str(error) or type(error).__name__)
         theme = raw.get("Theme") if raw.get("Theme") in THEMES else "Default"
-        return cls(theme, find_palette(raw.get("Palette")).name, bool(raw.get("ReducedMotion", False)), raw)
+        return cls(theme, find_palette(raw.get("Palette")).name, bool(raw.get("ReducedMotion", False)), raw, placement(raw.get("Window")))
 
     def save(self) -> None:
-        # Keep fields this client does not use (FontSize, Window) so Windows reads its own values back.
+        if not self.readable:
+            raise ValueError("Repair appearance.json before changing appearance.")
+        # Keep fields this client does not use (FontSize) so Windows reads its own values back.
         value = dict(self.extra or {"FontSize": 14, "Window": None})
         value.update({"Theme": self.theme, "ReducedMotion": self.reduced_motion, "Palette": self.palette})
+        if self.window is not None:
+            value["Window"] = self.window
         order = ["Theme", "FontSize", "ReducedMotion", "Window", "Palette"]
         store.write_json("appearance.json", {k: value[k] for k in order if k in value} | {k: v for k, v in value.items() if k not in order})
+
+
+def placement(raw) -> dict | None:
+    """A saved WindowPlacement worth restoring (Windows restores only sizes above 400 × 300)."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        value = {"X": int(raw.get("X", 0)), "Y": int(raw.get("Y", 0)), "Width": int(raw["Width"]), "Height": int(raw["Height"]),
+                 "Maximized": bool(raw.get("Maximized", False))}
+    except (KeyError, TypeError, ValueError):
+        return None
+    return value if value["Width"] > 400 and value["Height"] > 300 else None

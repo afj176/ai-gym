@@ -1,0 +1,128 @@
+{
+  "file": "int96-snappy.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "B0F46B9A482A0732FB497F8442783E8BB36B1153ED16216DCE10594C5859BA1D",
+  "columns": [
+    "event",
+    "at"
+  ],
+  "rows": 4,
+  "cells": [
+    [
+      "launch",
+      "2025-07-01T09:14:02.123456789"
+    ],
+    [
+      "before 1970",
+      "1969-12-30T23:59:59.999999999"
+    ],
+    [
+      "missing",
+      ""
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "event",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 7
+    },
+    {
+      "Name": "at",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 29
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "event",
+      "InputColumn": null,
+      "AssistantColumn": "at",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The columns were not recognised. Choose which column is the prompt and which is the reply.",
+    "confident": false
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "event",
+    "InputColumn": null,
+    "AssistantColumn": "at",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 4,
+    "examples": 3,
+    "Removed": {
+      "A message is blank": 1
+    },
+    "contentHash": "D34E6CE6A80A4D2EAE79CFE57608E4912328094EECC7B8EC6A413722B7A22AD1"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 3,
+    "Entities": 3,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 1,
+    "Bytes": 478,
+    "LongestCharacters": 40,
+    "examples": 3,
+    "contentHash": "D34E6CE6A80A4D2EAE79CFE57608E4912328094EECC7B8EC6A413722B7A22AD1",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

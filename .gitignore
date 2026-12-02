@@ -13,5 +13,5 @@ crash.txt
 # Client build output and check screenshots
 .build/
 macos/build/
-linux/.shots/
+linux/.shots*/
 linux/build/

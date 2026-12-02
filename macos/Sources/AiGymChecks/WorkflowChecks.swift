@@ -34,7 +34,7 @@ enum WorkflowChecks {
               "training config serializes like LocalTrainingSpec")
         spec.device = "cuda:0"; spec.deviceName = "GPU"
         check(spec.serialize().hasSuffix(#""Device":"cuda:0","Seed":3407,"CheckpointEvery":1,"DeviceName":"GPU"}"#), "DeviceName is written only for a GPU")
-        check(TrainingSpec.validDevice("rocm:1") && !TrainingSpec.validDevice("mps") && !TrainingSpec.validDevice("cuda:01"), "device names follow the Windows rule")
+        check(TrainingSpec.validDevice("rocm:1") && TrainingSpec.validDevice("mps") && !TrainingSpec.validDevice("metal") && !TrainingSpec.validDevice("cuda:01"), "device names follow the shared rule")
 
         rejects(check, "an empty plan is rejected") { _ = try Lab.parsePlan(#"{"steps":[]}"#, finishReason: "stop") }
         rejects(check, "unknown tools are rejected") { _ = try Lab.parsePlan(#"{"steps":[{"tool":"shell.run","title":"x","arguments":{}}]}"#, finishReason: "stop") }

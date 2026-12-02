@@ -214,6 +214,45 @@ func chooseFile(_ title: String, extensions: [String]) -> URL? {
     panel.title = title
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
-    panel.allowedFileTypes = extensions
+    // No extensions: any file, such as a llama-server or python executable.
+    if !extensions.isEmpty { panel.allowedFileTypes = extensions }
     return panel.runModal() == .OK ? panel.url : nil
+}
+
+func chooseFiles(_ title: String, extensions: [String]) -> [URL] {
+    let panel = NSOpenPanel()
+    panel.title = title
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = true
+    panel.allowedFileTypes = extensions
+    return panel.runModal() == .OK ? panel.urls : []
+}
+
+/// Ctrl+Tab and Ctrl+Shift+Tab move through a page's segmented views, wrapping, as Windows' ViewSwitcher does.
+struct ViewCycling<Value: Hashable>: ViewModifier {
+    @Binding var selection: Value
+    let values: [Value]
+
+    func body(content: Content) -> some View {
+        content.background(
+            ZStack {
+                Button("Next view") { step(reverse: false) }.keyboardShortcut(.tab, modifiers: .control)
+                Button("Previous view") { step(reverse: true) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
+            }
+            .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+        )
+    }
+
+    func step(reverse: Bool) {
+        guard let index = values.firstIndex(of: selection), let next = Shell.cycle(index, count: values.count, reverse: reverse) else { return }
+        selection = values[next]
+    }
+}
+
+extension View {
+    /// Lets Ctrl+Tab and Ctrl+Shift+Tab switch `selection` through `values` (the page's segmented views).
+    func cyclesViews<Value: Hashable>(_ selection: Binding<Value>, through values: [Value]) -> some View {
+        modifier(ViewCycling(selection: selection, values: values))
+    }
 }

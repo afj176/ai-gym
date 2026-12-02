@@ -1,0 +1,4 @@
+{"columns": ["instruction", "input", "output", "meta", "votes", "checked"], "rows": 3, "sha256": "353BBBBFBD093FE0F104B72FA7FD413BB72818A0EA259C2909E27245D506F01C"}
+["Translate to French","cheese","fromage",{"lang":"fr","level":1},3,true]
+["Name a colour","","Blue",{"lang":"en","level":2},0,null]
+["Translate to French","bread","pain",{"lang":"fr","level":1},7,false]

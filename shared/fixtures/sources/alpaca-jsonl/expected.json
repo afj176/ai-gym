@@ -1,0 +1,150 @@
+{
+  "file": "alpaca.jsonl",
+  "format": "JSONL",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "D5800D3C08E0EF7BFC116D33256956DB7E4C1153E23507105D9F4612A4B5C7BB",
+  "columns": [
+    "instruction",
+    "input",
+    "output",
+    "category"
+  ],
+  "rows": 4,
+  "cells": [
+    [
+      "Translate to French",
+      "cheese",
+      "fromage",
+      "translate"
+    ],
+    [
+      "Name a colour",
+      "",
+      "Blue",
+      "open"
+    ],
+    [
+      "Translate to French",
+      "bread",
+      "pain",
+      "translate"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "instruction",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 19
+    },
+    {
+      "Name": "input",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 2,
+      "MedianLength": 6
+    },
+    {
+      "Name": "output",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 4
+    },
+    {
+      "Name": "category",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 9
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "Alpaca",
+      "MessagesColumn": null,
+      "UserColumn": "instruction",
+      "InputColumn": "input",
+      "AssistantColumn": "output",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": "category",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "instruction and output columns: an instruction dataset.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "Alpaca",
+    "MessagesColumn": null,
+    "UserColumn": "instruction",
+    "InputColumn": "input",
+    "AssistantColumn": "output",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": "category",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 4,
+    "examples": 4,
+    "Removed": {},
+    "contentHash": "7EDDB88EC64A4601F19B7752E3524A17686AD3AA8E668E050E7B3C07488099A9"
+  },
+  "check": {
+    "Converted": 4,
+    "Duplicates": 0,
+    "Passed": 4,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 2,
+    "Bytes": 487,
+    "LongestCharacters": 34,
+    "examples": 4,
+    "contentHash": "7EDDB88EC64A4601F19B7752E3524A17686AD3AA8E668E050E7B3C07488099A9",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

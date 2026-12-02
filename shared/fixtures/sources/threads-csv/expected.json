@@ -1,0 +1,170 @@
+{
+  "file": "tweets.csv",
+  "format": "CSV",
+  "encoding": "UTF-8",
+  "delimiter": "Comma",
+  "sha256": "C777F759CFCB832D337A32B3D074ABDCD04524BD68A7861970DFDB2060B7810E",
+  "columns": [
+    "tweet_id",
+    "author_id",
+    "inbound",
+    "text",
+    "in_response_to_tweet_id"
+  ],
+  "rows": 9,
+  "cells": [
+    [
+      "1",
+      "cust1",
+      "True",
+      "My phone will not charge",
+      ""
+    ],
+    [
+      "2",
+      "AcmeCare",
+      "False",
+      "Sorry! Which model is it?",
+      "1"
+    ],
+    [
+      "3",
+      "cust1",
+      "True",
+      "The X200",
+      "2"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "tweet_id",
+      "Kind": "number",
+      "Distinct": 9,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 1
+    },
+    {
+      "Name": "author_id",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 5
+    },
+    {
+      "Name": "inbound",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 4
+    },
+    {
+      "Name": "text",
+      "Kind": "text",
+      "Distinct": 9,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 18
+    },
+    {
+      "Name": "in_response_to_tweet_id",
+      "Kind": "number",
+      "Distinct": 5,
+      "DistinctCapped": false,
+      "Empty": 3,
+      "MedianLength": 1
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "Threads",
+      "MessagesColumn": null,
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": "inbound",
+      "TextColumn": "text",
+      "IdColumn": "tweet_id",
+      "ParentColumn": "in_response_to_tweet_id",
+      "Roles": {
+        "True": "user",
+        "False": "assistant"
+      },
+      "EntityColumn": "author_id",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "Each row has its own tweet_id and a in_response_to_tweet_id naming the message it answers, so replies form threads.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "Threads",
+    "MessagesColumn": null,
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": "inbound",
+    "TextColumn": "text",
+    "IdColumn": "tweet_id",
+    "ParentColumn": "in_response_to_tweet_id",
+    "Roles": {
+      "True": "user",
+      "False": "assistant"
+    },
+    "EntityColumn": "author_id",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 4,
+    "examples": 3,
+    "Removed": {
+      "No assistant reply": 1
+    },
+    "contentHash": "393E8999FCBF403AAE98EBBADCE6C73AB1A11B202055C44C805BD479533F266A"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 1,
+    "Bytes": 510,
+    "LongestCharacters": 84,
+    "examples": 3,
+    "contentHash": "393E8999FCBF403AAE98EBBADCE6C73AB1A11B202055C44C805BD479533F266A",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

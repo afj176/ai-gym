@@ -38,7 +38,7 @@ internal static partial class ManagedPythonRuntime
     };
 
     public static bool ValidDevice(string? device) => device != null && DevicePattern().IsMatch(device);
-    [GeneratedRegex(@"\A(?:cpu|(?:cuda|xpu|rocm)(?::(?:0|[1-9][0-9]?))?)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?:cpu|(?:cuda|xpu|rocm|mps)(?::(?:0|[1-9][0-9]?))?)\z", RegexOptions.CultureInvariant)]
     private static partial Regex DevicePattern();
 
     public static Recipe For(string backend, Version? driver = null, GraphicsAdapter? gpu = null) => backend switch

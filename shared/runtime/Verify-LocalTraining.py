@@ -37,8 +37,12 @@ bundle = root / "bundle"
 bundle.mkdir(exist_ok=True)
 for name, words in (("train", ["alpha", "beta", "gamma"]), ("evaluation", ["small"])):
     (bundle / (name + ".jsonl")).write_text("\n".join(json.dumps(dict(messages=[dict(role="system", content="word clue"), dict(role="user", content="source " + word), dict(role="assistant", content="answer " + word)])) for word in words) + "\n", encoding="utf-8")
+# A two-turn conversation whose first reply is context only ("weight": 0): only its last reply is learned from.
+with (bundle / "train.jsonl").open("a", encoding="utf-8") as stream:
+    stream.write(json.dumps(dict(messages=[dict(role="system", content="word clue"), dict(role="user", content="source beta"), dict(role="assistant", content="answer beta", weight=0),
+                                           dict(role="user", content="source gamma"), dict(role="assistant", content="answer gamma")])) + chr(10))
 sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest().upper()
-(bundle / "manifest.json").write_text(json.dumps(dict(Version=1, Kind="ai-gym-training-handoff", Examples=[dict(EntityHash=hashlib.sha256(word.encode()).hexdigest(), Split=split) for split, words in (("train", ["alpha", "beta", "gamma"]), ("evaluation", ["small"])) for word in words], Files=dict(TrainSha256=sha(bundle / "train.jsonl"), EvaluationSha256=sha(bundle / "evaluation.jsonl"))), indent=2))
+(bundle / "manifest.json").write_text(json.dumps(dict(Version=1, Kind="ai-gym-training-handoff", Examples=[dict(EntityHash=hashlib.sha256(word.encode()).hexdigest(), Split=split) for split, words in (("train", ["alpha", "beta", "gamma", "two-turn"]), ("evaluation", ["small"])) for word in words], Files=dict(TrainSha256=sha(bundle / "train.jsonl"), EvaluationSha256=sha(bundle / "evaluation.jsonl"))), indent=2))
 script = Path(__file__).with_name("Train-LocalAdapter.py")
 
 
@@ -87,7 +91,11 @@ observations = [json.loads(line) for line in (out / "events.jsonl").read_text(en
 validation = {event["step"]: event for event in observations if event.get("event") == "validation"}
 assert len(validation) >= 2 and 6 in validation
 assert all(event["evaluationStep"] == step and event["evaluationExamples"] == 1 for step, event in validation.items())
-assert complete["epoch"] == 2 and complete["trainingExamples"] == 3
+assert complete["epoch"] == 1.5 and complete["trainingExamples"] == 4
+# Each single-turn example renders as 10 tokens and the two-turn one as 16; each learned reply is "answer <word> [EOS]".
+assert complete["trainingTokens"] == 46 and complete["learnedTokens"] == 12, complete
+assert json.loads((out / "identity.json").read_text())["identity"]["objective"] == "assistant-reply causal language modeling"
+print("PASS loss covers assistant replies only and skips a reply marked weight 0", flush=True)
 if device == "cpu":
     assert complete["gpuAllocatedBytes"] is None
 else:
@@ -192,4 +200,4 @@ def test_served_adapter(run):
             process.wait(timeout=10)
 
 test_served_adapter(out)
-print("10 real local training and serving acceptance checks passed. " + str(root), flush=True)
+print("11 real local training and serving acceptance checks passed. " + str(root), flush=True)

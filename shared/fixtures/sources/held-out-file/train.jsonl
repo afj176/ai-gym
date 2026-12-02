@@ -1,0 +1,13 @@
+{"prompt":"Train question 0","response":"Train answer 0","topic":"t0"}
+{"prompt":"Train question 1","response":"Train answer 1","topic":"t1"}
+{"prompt":"Train question 2","response":"Train answer 2","topic":"t2"}
+{"prompt":"Train question 3","response":"Train answer 3","topic":"t3"}
+{"prompt":"Train question 4","response":"Train answer 4","topic":"t0"}
+{"prompt":"Train question 5","response":"Train answer 5","topic":"t1"}
+{"prompt":"Train question 6","response":"Train answer 6","topic":"t2"}
+{"prompt":"Train question 7","response":"Train answer 7","topic":"t3"}
+{"prompt":"Train question 8","response":"Train answer 8","topic":"t0"}
+{"prompt":"Train question 9","response":"Train answer 9","topic":"t1"}
+{"prompt":"Train question 10","response":"Train answer 10","topic":"t2"}
+{"prompt":"Train question 11","response":"Train answer 11","topic":"t3"}
+{"prompt":"Shared topic","response":"Leaves training","topic":"exam-a"}

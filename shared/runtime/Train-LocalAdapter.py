@@ -153,14 +153,16 @@ def run(config_path, probe=False):
                     available_bytes = int(line.split()[1]) * 1024
         if available_bytes is not None and minimum_bytes > available_bytes:
             raise ValueError(f"Base weight lower bound {minimum_bytes} bytes exceeds observed available {device} memory {available_bytes} bytes. Select a smaller trainable base; no load attempted.")
-        identity = dict(protocol=1, python=sys.version.split()[0], base=str(base), weights=fingerprints, train=digest(bundle / "train.jsonl"), evaluation=digest(bundle / "evaluation.jsonl"),
+        # Runs started before assistant-reply training keep their original objective, so they still resume.
+        identity_path = out / "identity.json"
+        legacy = identity_path.exists() and json.loads(identity_path.read_text()).get("identity", {}).get("protocol") == 1
+        identity = dict(protocol=1 if legacy else 2, python=sys.version.split()[0], base=str(base), weights=fingerprints, train=digest(bundle / "train.jsonl"), evaluation=digest(bundle / "evaluation.jsonl"),
                         steps=spec["Steps"], sequence=spec["SequenceLength"], rank=spec["Rank"], lr=spec["LearningRate"], device=requested_device,
-                        torch=torch.__version__, transformers=transformers.__version__, peft=peft.__version__, seed=spec["Seed"], objective="all-message causal language modeling")
+                        torch=torch.__version__, transformers=transformers.__version__, peft=peft.__version__, seed=spec["Seed"], objective="all-message causal language modeling" if legacy else "assistant-reply causal language modeling")
         if spec.get("DeviceName") is not None:
             identity["deviceName"] = spec["DeviceName"]
             identity["optimizerOptions"] = optimizer_options(requested_device)
         identity_hash = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-        identity_path = out / "identity.json"
         if identity_path.exists() and json.loads(identity_path.read_text())["hash"] != identity_hash:
             raise ValueError("Base weights, data, runtime or training configuration changed. Resume refused; create a new training run.")
         atomic(identity_path, dict(hash=identity_hash, identity=identity))
@@ -195,26 +197,66 @@ def run(config_path, probe=False):
                 else:
                     gpu.set_rng_state(saved.cpu(), device)
 
+        def tokens_of(messages, generation=False):
+            # Only role and content reach the template; "weight" is a training instruction, not conversation text.
+            plain = [dict(role=m["role"], content=m["content"]) for m in messages]
+            tokens = tokenizer.apply_chat_template(plain, tokenize=True, add_generation_prompt=generation)
+            if isinstance(tokens, Mapping):
+                tokens = tokens["input_ids"]
+            return list(tokens)
+
+        def reply_labels(messages, tokens):
+            """Labels that are -100 everywhere except inside assistant replies whose weight is not 0."""
+            labels = [-100] * len(tokens)
+            for index, message in enumerate(messages):
+                if message["role"] != "assistant" or message.get("weight", 1) == 0:
+                    continue
+                before = tokens_of(messages[:index], generation=True)
+                through = tokens_of(messages[:index + 1])
+                end = 0
+                while end < min(len(through), len(tokens)) and through[end] == tokens[end]:
+                    end += 1
+                if tokens[:len(before)] != before or end <= len(before):
+                    raise ValueError("This base model's chat template does not let assistant replies be located. Choose a different chat base.")
+                labels[len(before):end] = tokens[len(before):end]
+            if all(label == -100 for label in labels):
+                raise ValueError("An example has no assistant reply to learn from.")
+            return labels
+
         def examples(name):
             result = []
             lines = (bundle / name).read_text(encoding="utf-8-sig").splitlines()
-            if not 1 <= len(lines) <= 2000:
-                raise ValueError("Each split needs 1–2,000 examples.")
-            for line in lines:
+            limit = 2000 if legacy else 50000
+            if not 1 <= len(lines) <= limit:
+                raise ValueError(f"Each split needs 1–{limit:,} examples.")
+            for index, line in enumerate(lines):
+                if index and index % 250 == 0:
+                    if (out / "pause.request").exists():
+                        raise TrainingStop("Stopped while preparing examples; no model update performed")
+                    emit(state="Loading", detail=f"Preparing {name}: {index:,} of {len(lines):,} examples")
                 obj = json.loads(line)
                 messages = obj["messages"]
                 if not messages or messages[-1]["role"] != "assistant":
                     raise ValueError("A supervised example must end with an assistant response.")
-                tokens = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=False)
-                if isinstance(tokens, Mapping):
-                    tokens = tokens["input_ids"]
+                tokens = tokens_of(messages)
                 if len(tokens) > spec["SequenceLength"] or len(tokens) < 2:
                     raise ValueError("Example outside reviewed sequence bound; no silent truncation.")
-                result.append(torch.tensor([tokens], dtype=torch.long, device=device))
+                labels = tokens if legacy else reply_labels(messages, tokens)
+                # Kept on the CPU and moved one at a time, so a large dataset does not sit in device memory.
+                result.append((torch.tensor([tokens], dtype=torch.long), torch.tensor([labels], dtype=torch.long)))
             return result
 
-        train, evaluation = examples("train.jsonl"), examples("evaluation.jsonl")
+        def loss_of(example):
+            ids, labels = example
+            return model(input_ids=ids.to(device), labels=labels.to(device)).loss
+
         step = 0
+        train, evaluation = examples("train.jsonl"), examples("evaluation.jsonl")
+        emit(state="Loading", detail="Examples prepared", trainingTokens=sum(ids.numel() for ids, _ in train),
+             learnedTokens=sum(int((labels != -100).sum()) for _, labels in train))
+        if not legacy:
+            # Held-out loss is measured on at most 256 evenly spaced examples, the same ones every time.
+            evaluation = evaluation[::math.ceil(len(evaluation) / 256)]
         pointer = out / "latest.json"
         if pointer.exists():
             checkpoint = out / json.loads(pointer.read_text())["directory"]
@@ -269,7 +311,7 @@ def run(config_path, probe=False):
                     for ids in evaluation:
                         if (out / "pause.request").exists():
                             raise TrainingStop()
-                        losses.append(float(model(input_ids=ids, labels=ids).loss.cpu()))
+                        losses.append(float(loss_of(ids).cpu()))
                 value = sum(losses) / len(losses)
                 if not math.isfinite(value):
                     raise ValueError("Non-finite held-out loss.")
@@ -290,8 +332,7 @@ def run(config_path, probe=False):
                 emit(state="Interrupted", step=step, detail="Stopped at an optimizer boundary; checkpoint retained")
                 return 0
             optimizer.zero_grad(set_to_none=True)
-            ids = train[step % len(train)]
-            loss = model(input_ids=ids, labels=ids).loss
+            loss = loss_of(train[step % len(train)])
             if not torch.isfinite(loss):
                 raise ValueError("Non-finite loss; previous complete checkpoint retained.")
             loss.backward()
@@ -342,12 +383,12 @@ def run(config_path, probe=False):
                     shutil.rmtree(staging)
         emit(state="Completed", step=step, evaluationLoss=eval_loss, adapter=str(final), detail="Real LoRA optimizer steps completed; held-out loss is not factual/game quality")
         return 0
-    except TrainingStop:
+    except TrainingStop as stop:
         # validate() restored RNG and training mode before reaching this handler.
         # No partial validation average is emitted as a full held-out result.
         if step:
             save_checkpoint()
-        emit(state="Interrupted", step=step, detail="Stopped between validation examples; optimizer-boundary checkpoint retained")
+        emit(state="Interrupted", step=step, detail=str(stop) or "Stopped between validation examples; optimizer-boundary checkpoint retained")
         return 0
     except Exception as exc:
         import traceback

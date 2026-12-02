@@ -1,9 +1,10 @@
 #!/bin/sh
-# Package the Linux client: linux/package.sh <version>
+# Package the Linux client: linux/package.sh [version]
 # Produces linux/build/AiGym-<version>-linux.tar.gz, a folder with the app, Scope's art, the Python
 # helpers and install.sh. Users extract it and run ./install.sh (no root needed).
 set -e
-version="${1:?usage: linux/package.sh <version>}"
+# Without an argument, the version kept in the source (scripts/version.sh).
+version="${1:-$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' "$(dirname "$0")/aigym/__init__.py")}"
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 name="AiGym-$version-linux"

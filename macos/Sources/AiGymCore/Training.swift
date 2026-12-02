@@ -35,7 +35,7 @@ public struct TrainingSpec: Equatable, Sendable {
         return spec
     }
 
-    public static let devicePattern = try! NSRegularExpression(pattern: #"\A(?:cpu|(?:cuda|xpu|rocm)(?::(?:0|[1-9][0-9]?))?)\z"#)
+    public static let devicePattern = try! NSRegularExpression(pattern: #"\A(?:cpu|(?:cuda|xpu|rocm|mps)(?::(?:0|[1-9][0-9]?))?)\z"#)
     public static func validDevice(_ d: String) -> Bool { devicePattern.firstMatch(in: d, range: NSRange(d.startIndex..., in: d)) != nil }
 
     public func validate() throws {
@@ -61,9 +61,29 @@ public struct TrainingEvidence: Sendable {
     public let status: JSON
     public let metrics: [(step: Int, loss: Double, elapsed: Double)]
     public let validations: [(step: Int, loss: Double)]
-    public let checkpoints: [(name: String, step: Int?)]
+    /// Newest first, at most three, as LocalTraining.Evidence lists them: folder name, save time, step and state.
+    public let checkpoints: [(name: String, step: Int?, savedAt: Date, state: String)]
     public let latest: JSON?
     public let servable: Bool
+    public var id = ""
+    public var folder = ""
+
+    public static let metricsWindow = "Latest 2 MiB / up to 2,000 runtime events, deduplicated by optimizer step; full journal retained on disk."
+
+    /// The evidence object Windows serialises for "Raw evidence (JSON)", with the same property names and order.
+    public var json: JSON {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return .object([
+            ("Id", .string(id)), ("Folder", .string(folder)), ("Status", status),
+            ("ValidationMetrics", .array(validations.map { .object([("step", .int($0.step)), ("loss", .double($0.loss))]) })),
+            ("Checkpoints", .array(checkpoints.map { .object([("Directory", .string($0.name)), ("SavedAt", .string(iso.string(from: $0.savedAt))),
+                                                              ("Step", $0.step.map { .int($0) } ?? .null), ("State", .string($0.state))]) })),
+            ("MetricsWindow", .string(TrainingEvidence.metricsWindow)),
+            ("Metrics", .array(metrics.map { .object([("step", .int($0.step)), ("loss", .double($0.loss)), ("elapsedSeconds", .double($0.elapsed))]) })),
+            ("Checkpoint", latest ?? .null),
+        ])
+    }
 }
 
 public enum Training {
@@ -134,15 +154,24 @@ public enum Training {
         }
         let checkpointDirs = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { $0.lastPathComponent.hasPrefix("checkpoint-") }
-            .compactMap { url -> (String, Int?, Date)? in
+            .compactMap { url -> (String, Int?, Date, String)? in
                 let metadata = url.appendingPathComponent("checkpoint.json")
                 guard FileManager.default.fileExists(atPath: metadata.path) else { return nil }
-                return (url.lastPathComponent, read(metadata)?["step"]?.int, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+                let saved = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                do {
+                    guard let step = try Store.readJSON(metadata)?["step"]?.int else { return (url.lastPathComponent, nil, saved, "Metadata unavailable · InvalidOperationException") }
+                    return (url.lastPathComponent, step, saved, "Committed metadata observed")
+                } catch {
+                    return (url.lastPathComponent, nil, saved, "Metadata unavailable · JsonException")
+                }
             }.sorted { $0.2 > $1.2 }.prefix(3)
-        return TrainingEvidence(status: status, metrics: metrics.values.sorted { $0.0 < $1.0 }.map { (step: $0.0, loss: $0.1, elapsed: $0.2) },
-                                validations: validations.values.sorted { $0.0 < $1.0 }.map { (step: $0.0, loss: $0.1) },
-                                checkpoints: checkpointDirs.map { (name: $0.0, step: $0.1) }, latest: read(dir.appendingPathComponent("latest.json")),
-                                servable: FileManager.default.fileExists(atPath: dir.appendingPathComponent("adapter-manifest.json").path))
+        var evidence = TrainingEvidence(status: status, metrics: metrics.values.sorted { $0.0 < $1.0 }.map { (step: $0.0, loss: $0.1, elapsed: $0.2) },
+                                        validations: validations.values.sorted { $0.0 < $1.0 }.map { (step: $0.0, loss: $0.1) },
+                                        checkpoints: checkpointDirs.map { (name: $0.0, step: $0.1, savedAt: $0.2, state: $0.3) }, latest: read(dir.appendingPathComponent("latest.json")),
+                                        servable: FileManager.default.fileExists(atPath: dir.appendingPathComponent("adapter-manifest.json").path))
+        evidence.id = id
+        evidence.folder = dir.path
+        return evidence
     }
 
     public static func rememberedBundles() -> [(name: String, path: String)] { Datasets.recentBundles() }
@@ -172,7 +201,7 @@ public final class TrainingOperation: @unchecked Sendable {
     func kill() {
         guard let process, process.isRunning else { return }
         process.terminate()
-        Foundation.kill(process.processIdentifier, SIGKILL)
+        OwnedProcess.forceKill(process)
     }
 
     @discardableResult
@@ -203,9 +232,8 @@ public final class TrainingOperation: @unchecked Sendable {
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let handle = try FileHandle(forWritingTo: log)
         defer { try? handle.close() }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = ["-u", Training.runtimeDir.appendingPathComponent("Train-LocalAdapter.py").path, "--config", config.path] + (probe ? ["--probe"] : [])
+        // Shell: started under the watchdog so the run stops (at worst it resumes from a checkpoint) if AI Gym quits.
+        let process = try OwnedProcess.make(python, ["-u", Training.runtimeDir.appendingPathComponent("Train-LocalAdapter.py").path, "--config", config.path] + (probe ? ["--probe"] : []))
         process.currentDirectoryURL = URL(fileURLWithPath: python).deletingLastPathComponent()
         process.standardOutput = handle
         process.standardError = handle
@@ -237,9 +265,9 @@ public final class TrainingOperation: @unchecked Sendable {
     }
 
     /// Check setup: a new run folder whose probe must end Ready; python.json then records the interpreter.
-    public func prepare(python: String, base: String, bundle: String, steps: Int, sequence: Int, rank: Int, device: String, deviceName: String?,
+    /// `id` is chosen by the caller when it must find the run folder after a failed check, as Windows does.
+    public func prepare(id: String = UUID().uuidString.lowercased(), python: String, base: String, bundle: String, steps: Int, sequence: Int, rank: Int, device: String, deviceName: String?,
                         progress: @escaping (JSON) -> Void) throws -> String {
-        let id = UUID().uuidString.lowercased()
         let spec = TrainingSpec(base: base, bundle: bundle, output: Training.folder(id).path, steps: steps, sequenceLength: sequence, rank: rank, device: device, deviceName: deviceName)
         try run(python: python, spec: spec, probe: true, progress: progress)
         try Store.writeJSON(.string(python), to: Training.folder(id).appendingPathComponent("python.json"))

@@ -1,0 +1,156 @@
+{
+  "file": "turns-none.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "C95993FBD8A2AC69ACDA50A9AF40A09AAAAA646B32C2C7FD3AA493AF454A9EDB",
+  "columns": [
+    "ticket_id",
+    "sent_at",
+    "speaker",
+    "text"
+  ],
+  "rows": 4,
+  "cells": [
+    [
+      "T-1",
+      "2025-07-01T09:14:02.000",
+      "customer",
+      "My router drops"
+    ],
+    [
+      "T-1",
+      "2025-07-01T09:16:02.000",
+      "agent",
+      "Which lights are on?"
+    ],
+    [
+      "T-2",
+      "2025-07-01T09:24:02.000",
+      "customer",
+      "Charged twice"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "ticket_id",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 3
+    },
+    {
+      "Name": "sent_at",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 23
+    },
+    {
+      "Name": "speaker",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 8
+    },
+    {
+      "Name": "text",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 15
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "TurnPerRow",
+      "MessagesColumn": null,
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": "ticket_id",
+      "OrderColumn": "sent_at",
+      "SpeakerColumn": "speaker",
+      "TextColumn": "text",
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {
+        "customer": "user",
+        "agent": "assistant"
+      },
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "ticket_id repeats and speaker says who is talking, so each row looks like one turn of a conversation.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "TurnPerRow",
+    "MessagesColumn": null,
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": "ticket_id",
+    "OrderColumn": "sent_at",
+    "SpeakerColumn": "speaker",
+    "TextColumn": "text",
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {
+      "customer": "user",
+      "agent": "assistant"
+    },
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 2,
+    "examples": 2,
+    "Removed": {},
+    "contentHash": "351BCA3D835EC88D918DF593887CF58454C4097D07FD0F2F72A59D3FD57CD93B"
+  },
+  "check": {
+    "Converted": 2,
+    "Duplicates": 0,
+    "Passed": 2,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 1,
+    "HeldOut": 1,
+    "Bytes": 242,
+    "LongestCharacters": 35,
+    "examples": 2,
+    "contentHash": "351BCA3D835EC88D918DF593887CF58454C4097D07FD0F2F72A59D3FD57CD93B",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

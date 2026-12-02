@@ -60,7 +60,7 @@ def main() -> None:
     spec.DeviceName = "GPU"
     spec.Device = "cuda:0"
     check(spec.serialize().endswith('"Device":"cuda:0","Seed":3407,"CheckpointEvery":1,"DeviceName":"GPU"}'), "DeviceName is written only for a GPU")
-    check(training.DEVICE.match("rocm:1") and not training.DEVICE.match("mps") and not training.DEVICE.match("cuda:01"), "device names follow the Windows rule")
+    check(training.DEVICE.match("rocm:1") and training.DEVICE.match("mps") and training.DEVICE.match("mps:0") and not training.DEVICE.match("metal") and not training.DEVICE.match("cuda:01"), "device names follow the Windows rule, including Apple Metal")
 
     rejects(lambda: lab.parse_plan('{"steps":[]}', "stop"), "an empty plan is rejected")
     rejects(lambda: lab.parse_plan('{"steps":[{"tool":"shell.run","title":"x","arguments":{}}]}', "stop"), "unknown tools are rejected")

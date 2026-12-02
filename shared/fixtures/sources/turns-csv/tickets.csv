@@ -1,0 +1,15 @@
+ticket_id,sent_at,speaker,text,product,csat
+T-1,2025-07-01 09:14:02,customer,"Hi, my router keeps dropping",Home Fiber,
+T-1,2025-07-01 09:16:40,agent,"Sorry! Which lights are on?
+Please check ""WAN"".",Home Fiber,
+T-1,2025-07-01 09:19:05,customer,Power and WAN,Home Fiber,
+T-1,2025-07-01 09:19:30,customer,The internet light blinks orange,Home Fiber,
+T-1,2025-07-01 09:21:31,agent,The line lost sync,Home Fiber,5
+T-2,2025-07-01 09:25:48,agent,I refunded the duplicate,Billing,1
+T-2,2025-07-01 09:22:10,customer,I was charged twice. Mail pat@example.com or call +1 (555) 010-9999,Billing,
+T-2,2025-07-01 09:30:00,customer,thanks,Billing,
+T-3,2025-07-02 10:00:00,customer,Anyone there?,Billing,
+T-4,2025-07-02 11:00:00,customer,How do I reset the mesh?,Mesh,
+T-4,2025-07-02 11:01:00,agent,Hold the button for ten seconds,Mesh,4
+T-5,2025-07-03 08:00:00,customer,Is fibre in my street? Reach sam.lee@example.org or 020 7946 0958,Home Fiber,
+T-5,2025-07-03 08:02:00,agent,Yes it is,Home Fiber,3

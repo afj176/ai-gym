@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-  <ItemGroup><Compile Include="../../src/AiGym/GymDatasets.cs" Link="GymDatasets.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/AiGym/GymDatasets.cs" Link="GymDatasets.cs" /><Compile Include="../../src/AiGym/DatasetSources.cs" Link="DatasetSources.cs" /><Compile Include="../../src/AiGym/DatasetSources.Parquet.cs" Link="DatasetSources.Parquet.cs" /><Compile Include="../../src/AiGym/HubDatasets.cs" Link="HubDatasets.cs" /><Compile Include="../../src/AiGym/KaggleDatasets.cs" Link="KaggleDatasets.cs" /><Compile Include="../../src/AiGym/DatasetEnrich.cs" Link="DatasetEnrich.cs" /><Compile Include="../../src/AiGym/AutopilotTools.cs" Link="AutopilotTools.cs" /><Compile Include="../../src/AiGym/DatasetTokens.cs" Link="DatasetTokens.cs" /><Compile Include="../../src/AiGym/AgentLab.cs" Link="AgentLab.cs" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+  </ItemGroup>
 </Project>

@@ -14,6 +14,10 @@ public sealed partial class MainWindow
     Action? refreshTrainingInputs;
     Func<IEnumerable<LocalModel>>? availableTrainingModels;
     Func<string>? trainingPythonPath;
+    /// <summary>The base model folder chosen in Training lab, for counting tokens in Datasets.</summary>
+    Func<string>? trainingBasePath;
+    /// <summary>The Python chosen in Training lab, which may differ from the saved one.</summary>
+    Func<string>? trainingPythonChoice;
 
     /// <summary>One retained run folder, summarised from its config.json and status.json.</summary>
     sealed record TrainingRunItem(Guid Id, string State, string Base, DateTime Modified)
@@ -58,6 +62,8 @@ public sealed partial class MainWindow
         // Paths remain available for runtimes and files outside the library.
         var python = new TextBox { Header = "Existing Python · optional", Text = settings?.Python ?? "", PlaceholderText = "AI Gym can set up Python for you" };
         var basis = new TextBox { Header = "Local Transformers base model", PlaceholderText = "Folder containing config.json" };
+        trainingBasePath = () => basis.Text.Trim();
+        trainingPythonChoice = () => python.Text.Trim();
         var bundle = new TextBox { Header = "Reviewed training bundle", PlaceholderText = "Folder exported from Datasets" };
         FrameworkElement Browse(TextBox box, string name, bool folder, string extension = ".jsonl")
         {

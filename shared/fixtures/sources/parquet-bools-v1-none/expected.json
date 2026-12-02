@@ -1,0 +1,162 @@
+{
+  "file": "bools-v1-none.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "B6062FAC7FDDDFAD8AEA84361F85EE103771F310B34DB9808834C362C165D5DA",
+  "columns": [
+    "prompt",
+    "response",
+    "even",
+    "flagged",
+    "constant"
+  ],
+  "rows": 300,
+  "cells": [
+    [
+      "Is 0 even?",
+      "Yes",
+      "true",
+      "",
+      "true"
+    ],
+    [
+      "Is 1 even?",
+      "No",
+      "false",
+      "false",
+      "true"
+    ],
+    [
+      "Is 2 even?",
+      "Yes",
+      "true",
+      "false",
+      "true"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "prompt",
+      "Kind": "text",
+      "Distinct": 300,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 12
+    },
+    {
+      "Name": "response",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 3
+    },
+    {
+      "Name": "even",
+      "Kind": "yes/no",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 5
+    },
+    {
+      "Name": "flagged",
+      "Kind": "yes/no",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 43,
+      "MedianLength": 5
+    },
+    {
+      "Name": "constant",
+      "Kind": "yes/no",
+      "Distinct": 1,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 4
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "prompt",
+      "InputColumn": null,
+      "AssistantColumn": "response",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "prompt looks like the prompt and response like the reply.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "prompt",
+    "InputColumn": null,
+    "AssistantColumn": "response",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 300,
+    "examples": 300,
+    "Removed": {},
+    "contentHash": "79C1413889BD581FB38AE18387DC69F711DF1202EBE7AB9071233EF73ECD009D"
+  },
+  "check": {
+    "Converted": 300,
+    "Duplicates": 0,
+    "Passed": 300,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 300,
+    "HeldOutEntities": 60,
+    "Training": 240,
+    "HeldOut": 60,
+    "Bytes": 41932,
+    "LongestCharacters": 15,
+    "examples": 300,
+    "contentHash": "79C1413889BD581FB38AE18387DC69F711DF1202EBE7AB9071233EF73ECD009D",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}
