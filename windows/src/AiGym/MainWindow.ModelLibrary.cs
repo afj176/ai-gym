@@ -754,7 +754,7 @@ public sealed partial class MainWindow
                 foreach(var m in models.Where(m=>m.Launchable))memoryProfiles[m.Path]=await Task.Run(()=>ModelMemory.Read(m,CancellationToken.None));
             }
             discovered=models.Concat(discovered).DistinctBy(m=>m.Path+"|"+m.AdapterPath,StringComparer.OrdinalIgnoreCase).ToArray();if(discovered.Length>0&&activity.Severity==InfoBarSeverity.Informational)activity.IsOpen=false;Render();Selection();
-            if(reveal){Navigate("Models");search.Text="";resourceKind.SelectedIndex=0;list.SelectedItem=(list.ItemsSource as IEnumerable<ModelResourceEntry>)?.FirstOrDefault(e=>e.File!=null&&models.Any(m=>m.Path==e.File.Model.Path));if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);}
+            if(reveal){Navigate("Models");views.SelectedIndex=0;search.Text="";resourceKind.SelectedIndex=0;Render();list.SelectedItem=(list.ItemsSource as IEnumerable<ModelResourceEntry>)?.FirstOrDefault(e=>e.File!=null&&models.Any(m=>m.Path==e.File.Model.Path));if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);}
         };
         var acquisition=BuildModelAcquisition();
         var pages=new FrameworkElement[]{library,sessionPage,locationPage,acquisition.Discover,acquisition.Downloads}.Select(page=>new ContentControl{Content=page,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch}).ToArray();var host=new Grid();foreach(var p in pages)host.Children.Add(p);
