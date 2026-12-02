@@ -1,0 +1,144 @@
+{
+  "file": "chat-snappy.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "96179A8BC0190C1C27BD89E77A7AE8EC5A382D62055821D3B8A4461F7F984D7F",
+  "columns": [
+    "prompt_id",
+    "messages",
+    "category"
+  ],
+  "rows": 6,
+  "cells": [
+    [
+      "p0",
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Question 0: caf\u00E9 \uD83D\uDE42?\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Answer 0\u0022}]",
+      "Chat"
+    ],
+    [
+      "p1",
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Question 1: caf\u00E9 \uD83D\uDE42?\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Answer 1\u0022}]",
+      "Brainstorm"
+    ],
+    [
+      "p2",
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Question 2: caf\u00E9 \uD83D\uDE42?\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Answer 2\u0022}]",
+      "Chat"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "prompt_id",
+      "Kind": "text",
+      "Distinct": 6,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    },
+    {
+      "Name": "messages",
+      "Kind": "list",
+      "Distinct": 6,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 92
+    },
+    {
+      "Name": "category",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 6
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "Messages",
+      "MessagesColumn": "messages",
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {
+        "user": "user",
+        "assistant": "assistant"
+      },
+      "EntityColumn": "category",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The messages column holds lists of role / content turns.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "Messages",
+    "MessagesColumn": "messages",
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {
+      "user": "user",
+      "assistant": "assistant"
+    },
+    "EntityColumn": "category",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 6,
+    "examples": 6,
+    "Removed": {},
+    "contentHash": "A6BF1EAA8016C6F1B2148C0A789D24D15D235BBC36CE4FF2B949AC0186145FBB"
+  },
+  "check": {
+    "Converted": 6,
+    "Duplicates": 0,
+    "Passed": 6,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 3,
+    "HeldOutEntities": 1,
+    "Training": 3,
+    "HeldOut": 3,
+    "Bytes": 836,
+    "LongestCharacters": 28,
+    "examples": 6,
+    "contentHash": "A6BF1EAA8016C6F1B2148C0A789D24D15D235BBC36CE4FF2B949AC0186145FBB",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

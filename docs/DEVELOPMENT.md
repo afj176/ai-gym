@@ -23,7 +23,7 @@ All three apps are first-class and share one contract. A change that touches fil
 
 1. Update `shared/CONTRACTS.md`.
 2. Make the change in all three apps.
-3. Regenerate the fixtures. `FixtureGen` compiles the C# dataset code, so the golden bytes come from one implementation that the Python and Swift clients are checked against: `dotnet run --project shared/tools/FixtureGen -- shared/fixtures/datasets`.
+3. Regenerate the fixtures. `FixtureGen` compiles the C# dataset and source code, so the golden bytes come from one implementation that the Python and Swift clients are checked against: `dotnet run --project shared/tools/FixtureGen -- shared/fixtures/datasets`. It writes `shared/fixtures/datasets` and `shared/fixtures/sources`.
 4. Run every suite below.
 
 `shared/brand/scope.json` names each Scope moment, such as `training.state.Interrupted` or `home.welcome`. The Windows app also lists the poses in `MainWindow.Brand.cs` and its palettes in `GymTheme.cs`; `check_brand.py` keeps those in step with the shared files. New UI that shows Scope adds a moment there and uses it in all three apps. The check also fails if a pose marks no moment or is never shown by the Windows app, so all 30 stay in use.
@@ -32,18 +32,25 @@ The Windows installer shows Scope on every wizard page. Its poses are the `insta
 
 | Area | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| Datasets: import, split, review, export | ✓ | ✓ fixtures | ✓ fixtures |
-| Training: check setup, run, stop, resume, history, loss chart | ✓ | ✓ CPU | ✓ CPU, CUDA |
+| Datasets: import, split (80/20 or your own held-out file), review, export, drag and drop | ✓ | ✓ | ✓ |
+| Add a dataset from your own files: JSONL, JSON, CSV, TSV, Parquet (AI Gym's own reader) | ✓ | ✓ | ✓ |
+| Add a dataset from Hugging Face (Parquet download, gated with a token) and Kaggle | ✓ | ✓ | ✓ |
+| Count tokens with the base model's tokenizer, leave out long conversations | ✓ | ✓ | ✓ |
+| Enrich a dataset with a local model | ✓ | ✓ | ✓ |
+| Autopilot: Agent lab finds and adds a Hugging Face dataset | ✓ | ✓ | ✓ |
+| Training lab: Configure, Preflight, Run, Results, History, loss chart with export | ✓ | ✓ CPU, Apple Metal (MPS) | ✓ CPU, CUDA, ROCm, XPU |
 | Serve a trained adapter, then compare | ✓ | ✓ | ✓ |
-| Compare models, evidence and lease | ✓ | ✓ | ✓ |
-| Agent lab, five tools, review gate | ✓ | ✓ | ✓ |
-| Connections, loopback rules, checks | ✓ | ✓ Keychain | ✓ Secret Service |
-| Model scan, start and stop (`llama-server`, Transformers) | ✓ | ✓ your runtimes | ✓ your runtimes |
-| Managed llama.cpp and Python installs, GPU detection | ✓ | — | — |
-| Hugging Face search and downloads | ✓ | — | — |
-| Packed GPTQ/AWQ serving | ✓ | — | — |
-| Five palettes, Auto/Light/Dark, reduced motion | ✓ | ✓ | ✓ |
-| Release package | Installer and portable ZIP | `AiGym-macOS.zip` (universal `.app`, ad-hoc signed) | `AiGym-linux.tar.gz` with per-user `install.sh` |
+| Compare models, evidence, latency chart, lease | ✓ | ✓ | ✓ |
+| Agent lab, tools, review gate, remove experiment | ✓ | ✓ | ✓ |
+| Connections editor, checks, request budget | ✓ | ✓ Keychain | ✓ Secret Service |
+| Model library, running models, model locations, Use in Compare | ✓ | ✓ | ✓ |
+| Managed llama.cpp and Python installs, GPU detection | ✓ | ✓ Metal | ✓ CUDA, Vulkan, ROCm |
+| Hugging Face model search and downloads | ✓ | ✓ | ✓ |
+| Packed GPTQ/AWQ serving | ✓ CPU, CUDA | ✓ CPU (no CUDA on Macs) | ✓ CPU, CUDA |
+| Title-bar search, running indicator, Esc to stop, Ctrl+Tab, safe close, no orphan processes | ✓ | ✓ | ✓ |
+| Five palettes, Auto/Light/Dark, high contrast, reduced motion | ✓ | ✓ | ✓ |
+| Unreadable profile files are kept, never overwritten | ✓ | ✓ | ✓ |
+| Release package | Installer and portable ZIP | `AiGym-macOS.dmg` and `.zip` (universal `.app`, ad-hoc signed) | `AiGym-linux.tar.gz` with per-user `install.sh` |
 
 ## Profile folder
 
@@ -82,12 +89,13 @@ docker build -t aigym-swift -f macos/Containerfile macos
 docker run --rm -v "$PWD:/src" -w /src/macos aigym-swift swift run AiGymChecks /src
 ```
 
-- **Linux**: 54 dataset checks and 35 workflow checks.
-- **macOS core**: 89 checks, the same scenarios.
+- **Windows**: 143 dataset, 19 Agent lab and 56 model checks.
+- **Linux**: 70 dataset, 447 source, 43 Parquet, 39 source network, 35 workflow, 20 enrich, 32 Autopilot, 119 model runtime, 50 Hugging Face model, 72 shell and 58 chart and lab checks.
+- **macOS core**: 1,065 checks, the same scenarios. The SwiftUI views are built by CI on macOS.
 
 Both run against the shared fixtures and `fake_openai_server.py`. CI (`.github/workflows/build.yml`) builds and checks all three platforms and fails if the fixtures drift. `.github/workflows/release.yml` builds the Windows installer and ZIP, the macOS app and the Linux tarball and attaches all of them to one release.
 
-**Releasing.** Label a pull request `version:patch`, `version:minor` or `version:major`. When it merges to `main`, `.github/workflows/version.yml` takes the newest release number, raises that part (1.8.8 becomes 1.8.9, 1.9.0 or 2.0.0), tags the merge commit and starts the Release workflow. A pull request with no version label merges without a release. The release number is stamped into all three packages at build time, so the version in the source files is only the default for local builds. The website's download buttons point at `releases/latest`, and its version text is read from the newest release, so the site follows each release with no edit.
+**Releasing.** Every pull request merged into `main` becomes a release, as in Mason Agent. Its label says how the version moves: `release: patch` (the default when there is no label; 1.8.8 becomes 1.8.9), `release: minor` (1.9.0), `release: major` (2.0.0) or `release: skip` (no new version and no release). `.github/workflows/release-on-merge.yml` runs `scripts/version.sh bump`, commits "Version X.Y.Z" to `main`, tags it and calls `release.yml`, which builds and publishes all three packages. The version is kept in `windows/src/AiGym/AiGym.csproj`, `macos/Sources/AiGymCore/Version.swift` and `linux/aigym/__init__.py`, always equal; `scripts/version.sh` prints it (and fails if they disagree), and `scripts/version.sh set X.Y.Z` sets all three. A tag pushed by hand or a manual run of the Release workflow still works. The website's download buttons point at `releases/latest`, and its version text is read from the newest release, so the site follows each release with no edit.
 
 A passing build or check suite shows the mechanics work; it says nothing about model quality.
 
@@ -105,10 +113,12 @@ A passing build or check suite shows the mechanics work; it says nothing about m
 
 **macOS.**
 - `AiGymCore` is verified on Linux.
-- The SwiftUI app has not been compiled or run yet. The CI `macos` job builds it; the first Mac build should be watched closely.
-- Still to do: code signing and notarization, and qualifying Metal/MPS training.
+- The SwiftUI app has not been compiled or run yet. The CI `macos` job builds it; the first Mac build should be watched closely. Every view passes `swiftc -parse`.
+- First run on a real Mac: managed llama.cpp and Python installs, Hugging Face model and dataset downloads, MPS training and Transformers serving, packed GPTQ/AWQ on CPU, the process watchdog, window placement and the DMG layout (`build-dmg.sh`).
+- Still to do: code signing and notarization.
 
 **Linux.**
 - Every page is rendered headlessly in CI.
 - Real `llama-server` and Transformers serving, and a real training run, still need a desktop session with models.
+- First run on real hardware: managed llama.cpp (CPU, Vulkan, CUDA) and Python (CUDA, ROCm, XPU, CPU) installs, GPU telemetry, Hugging Face downloads, packed GPTQ/AWQ, and `install.sh` on a desktop.
 - Still to choose: a distribution package (Flatpak or .deb).

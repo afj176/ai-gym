@@ -1,0 +1,2 @@
+{"conversation_id":"a1","instruction":"You are an agent at Acme.","client_question":"Where is my card?","agent_answer":"It ships today.","refined_agent_answer":"It ships today!"}
+{"conversation_id":"a2","instruction":"You are an agent at Beta.","client_question":"Can I close my account?","agent_answer":"Yes, from Settings.","refined_agent_answer":"Yes."}

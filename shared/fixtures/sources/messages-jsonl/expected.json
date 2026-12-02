@@ -1,0 +1,132 @@
+{
+  "file": "messages.jsonl",
+  "format": "JSONL",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "A5789BDC78E0D99037FA755C6672AA8EB6B4BBD992580030602D11172699865E",
+  "columns": [
+    "messages",
+    "lang"
+  ],
+  "rows": 3,
+  "cells": [
+    [
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Q\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Rude\u0022,\u0022weight\u0022:0},{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Q2\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Kind\u0022}]",
+      "en"
+    ],
+    [
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Bonjour\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Salut\u0022}]",
+      "fr"
+    ],
+    [
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Hello\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Hi\u0022}]",
+      "en"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "messages",
+      "Kind": "list",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 76
+    },
+    {
+      "Name": "lang",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "Messages",
+      "MessagesColumn": "messages",
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {
+        "user": "user",
+        "assistant": "assistant"
+      },
+      "EntityColumn": "lang",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The messages column holds lists of role / content turns.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "Messages",
+    "MessagesColumn": "messages",
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {
+      "user": "user",
+      "assistant": "assistant"
+    },
+    "EntityColumn": "lang",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 3,
+    "examples": 3,
+    "Removed": {},
+    "contentHash": "5DD925703DA4479378805B6BE7501F6D3B1540E48382216A4CDAECD1020E0E06"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 1,
+    "Bytes": 380,
+    "LongestCharacters": 12,
+    "examples": 3,
+    "contentHash": "5DD925703DA4479378805B6BE7501F6D3B1540E48382216A4CDAECD1020E0E06",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

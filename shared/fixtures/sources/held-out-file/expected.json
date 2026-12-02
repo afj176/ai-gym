@@ -1,0 +1,146 @@
+{
+  "file": "train.jsonl",
+  "format": "JSONL",
+  "encoding": "UTF-8",
+  "delimiter": "",
+  "sha256": "458C4B16FEA2B13888FD8F20CA0254DB3C0DFBF09059E84B34D0C8E1D43CAC50",
+  "columns": [
+    "prompt",
+    "response",
+    "topic"
+  ],
+  "rows": 13,
+  "cells": [
+    [
+      "Train question 0",
+      "Train answer 0",
+      "t0"
+    ],
+    [
+      "Train question 1",
+      "Train answer 1",
+      "t1"
+    ],
+    [
+      "Train question 2",
+      "Train answer 2",
+      "t2"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "prompt",
+      "Kind": "text",
+      "Distinct": 13,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 16
+    },
+    {
+      "Name": "response",
+      "Kind": "text",
+      "Distinct": 13,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 14
+    },
+    {
+      "Name": "topic",
+      "Kind": "text",
+      "Distinct": 5,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "prompt",
+      "InputColumn": null,
+      "AssistantColumn": "response",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": "topic",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "prompt looks like the prompt and response like the reply.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "prompt",
+    "InputColumn": null,
+    "AssistantColumn": "response",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": "topic",
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 6,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 13,
+    "examples": 13,
+    "Removed": {},
+    "contentHash": "C6BFD12FA65563D24155E7A3EFF8887F2B90842066489B3D0A52DD60260D3792"
+  },
+  "check": {
+    "Converted": 17,
+    "Duplicates": 1,
+    "Passed": 16,
+    "Leaks": 1,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 6,
+    "HeldOutEntities": 2,
+    "Training": 6,
+    "HeldOut": 2,
+    "Bytes": 956,
+    "LongestCharacters": 32,
+    "examples": 8,
+    "contentHash": "55ED0817C83AD80EAC761B7221ADA492329C64774FAA8C7EFC8E5CB74A20F687",
+    "blocker": null,
+    "OwnHeldOut": [
+      "exam-a",
+      "exam-b"
+    ],
+    "SameEntity": 1,
+    "SizeLeftOut": 6
+  },
+  "heldOutFile": {
+    "file": "exam.jsonl",
+    "sha256": "CE3799A29E67A7D321C52F2FC7C1DE7F03F289C671869D4F6E116AB33981A34B",
+    "examples": 4,
+    "contentHash": "D54731F6CF49DB3C49F36BC059F5BF0BBB9302AC426D281DE7D11C33302AF615"
+  }
+}

@@ -229,7 +229,8 @@ public sealed partial class MainWindow
             if(startupChatProfile is {} started && !modelServing.Running.Any(s=>s.Owner.IsRunning&&s.Profile.Id==started)){startupChatProfile=null;startupChat.Visibility=Visibility.Collapsed;startupHud.Visibility=Visibility.Collapsed;}
             var liveCount=modelServing.Running.Count(x=>x.Owner.IsRunning);
             summary.Text=$"{discovered.Length} local models and files · {discovered.Count(x=>x.Launchable)} supported for local serving · {liveCount} running";
-            collectionStatus.Text=$"{cards.Length} local files · {entries.Length-cards.Length} saved connections shown"+(lastScan.HasValue?$" · Scanned {lastScan.Value.ToLocalTime():t}":"");
+            // Count what the filter actually shows: under Connections no files are listed, so entries minus cards went negative.
+            collectionStatus.Text=$"{entries.Count(e=>e.File!=null)} local files · {entries.Count(e=>e.Connection!=null)} saved connections shown"+(lastScan.HasValue?$" · Scanned {lastScan.Value.ToLocalTime():t}":"");
             noMatches.Visibility=entries.Length==0?Visibility.Visible:Visibility.Collapsed;resourceTable.Visibility=entries.Length==0?Visibility.Collapsed:Visibility.Visible;list.Visibility=entries.Length==0?Visibility.Collapsed:Visibility.Visible;ScanPlaceholder();
             noMatchesTitle.Text=discovered.Length==0?"Your collection starts here":"No models match";
             noMatchesHelp.Text=discovered.Length==0?"Scan common folders, or add the folder where your model weights live. Scan warnings appear above.":"Try a different name or capability, or clear your filters.";

@@ -1,0 +1,3 @@
+{"messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"Rude","weight":0},{"role":"user","content":"Q2"},{"role":"assistant","content":"Kind"}],"lang":"en"}
+{"messages":[{"role":"user","content":"Bonjour"},{"role":"assistant","content":"Salut"}],"lang":"fr"}
+{"messages":[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}],"lang":"en"}

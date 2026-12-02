@@ -93,7 +93,7 @@
 
   // ---- Latest release: version, package sizes, and a build link for a package that is not published yet ----
   if (!window.fetch) return;
-  var assets = { setup: "AiGym-Setup-x64.exe", zip: "AiGym-win-x64.zip", mac: "AiGym-macOS.zip", linux: "AiGym-linux.tar.gz" };
+  var assets = { setup: "AiGym-Setup-x64.exe", zip: "AiGym-win-x64.zip", macdmg: "AiGym-macOS.dmg", mac: "AiGym-macOS.zip", linux: "AiGym-linux.tar.gz" };
   fetch("https://api.github.com/repos/afj176/ai-gym/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (release) {
@@ -117,6 +117,19 @@
           if (label) label.textContent = "Build from source";
         });
       });
+      // A release without the Mac disk image: the main button takes the ZIP, and the separate ZIP button goes away.
+      if (!published[assets.macdmg]) {
+        doc.querySelectorAll('[data-fallback-asset]').forEach(function (el) {
+          var other = el.getAttribute("data-fallback-asset");
+          var twin = doc.querySelector('[data-asset="' + other + '"]');
+          if (!twin) return;
+          el.setAttribute("href", twin.getAttribute("href"));
+          var size = el.querySelector("[data-size]");
+          if (size) size.textContent = published[assets[other]] ? "· " + Math.round(published[assets[other]] / 1e6) + " MB" : "";
+          if (!published[assets[other]]) { var label = el.querySelector("[data-label]"); if (label) label.textContent = "Build from source"; }
+          twin.hidden = true;
+        });
+      }
     })
     .catch(function () { /* keep the static links */ });
 })();

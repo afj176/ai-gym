@@ -31,11 +31,27 @@ try
     var altered=data with{Examples=rows.Select((x,i)=>i==0?x with{messages=[new("user","changed"),new("assistant","changed")]}:x).ToArray()};
     Reject(()=>GymDatasets.Save(root,altered),"changed saved content cannot retain the old integrity hash");
     Check(!Directory.EnumerateDirectories(root,".aigym-*").Any(),"export staging cleaned");
+    Check(JsonSerializer.Serialize(rows[0])=="{\"entity\":\"entity-0\",\"messages\":[{\"role\":\"user\",\"content\":\"Question 0\"},{\"role\":\"assistant\",\"content\":\"Answer 0\"}]}","absent weight and origin are not written, so older datasets keep their hashes");
+    var weighted=Path.Combine(root,"weighted.jsonl");
+    File.WriteAllLines(weighted,[JsonSerializer.Serialize(new GymExample("a",[new("user","Q"),new("assistant","Rude",0),new("user","Again"),new("assistant","Kind",1)],"generated")),JsonSerializer.Serialize(rows[2])]);
+    var kept=GymDatasets.Import(weighted);GymDatasets.Save(root,kept);var reread=GymDatasets.List(root).Single(x=>x.Id==kept.Id);
+    Check(reread.Examples[0].messages[1].weight==0&&reread.Examples[0].messages[3].weight==1&&reread.Examples[0].origin=="generated"&&reread.Examples[1].origin is null,"weight and origin survive import, save and load");
+    Check(GymDatasets.BundleLines(kept,[],false).Contains("\"content\":\"Rude\",\"weight\":0")&&!GymDatasets.BundleLines(kept,[],false).Contains("origin"),"bundle rows carry weight but not origin");
+    File.WriteAllLines(weighted,[JsonSerializer.Serialize(new GymExample("a",[new("user","Q"),new("assistant","A",0)])),JsonSerializer.Serialize(rows[2])]);Reject(()=>GymDatasets.Import(weighted),"a conversation with no reply to learn from is rejected");
+    File.WriteAllLines(weighted,[JsonSerializer.Serialize(new GymExample("a",[new("user","Q",1),new("assistant","A")])),JsonSerializer.Serialize(rows[2])]);Reject(()=>GymDatasets.Import(weighted),"weight on a user message is rejected");
     var broken=Path.Combine(root,"datasets","broken.json");File.WriteAllText(broken,"{ not json");
     var tampered=Path.Combine(root,"datasets","tampered.json");File.WriteAllText(tampered,JsonSerializer.Serialize(altered));
     var loaded=GymDatasets.Load(root);
-    Check(loaded.Datasets.Single().Id==data.Id&&loaded.Skipped.Select(x=>x.File).Order().SequenceEqual(["broken.json","tampered.json"])&&loaded.Skipped.All(x=>x.Reason.Length>0),"unreadable dataset files are skipped with a reason, not hiding valid ones");
+    Check(loaded.Datasets.Single(x=>x.Id!=kept.Id).Id==data.Id&&loaded.Skipped.Select(x=>x.File).Order().SequenceEqual(["broken.json","tampered.json"])&&loaded.Skipped.All(x=>x.Reason.Length>0),"unreadable dataset files are skipped with a reason, not hiding valid ones");
     Check(File.Exists(broken)&&File.Exists(tampered),"skipped dataset files stay on disk");
+    var lengths=new TokenLengths([10,40,20,30,5000,25,15,35,45,50]);
+    Check(lengths.Median==35&&lengths.Percentile95==5000&&lengths.Longest==5000&&lengths.Over(2048)==1&&lengths.Histogram(4).Sum()==10&&lengths.Histogram(4)[3]==1,"token length median, 95th percentile, longest and over-limit count");
+    try{await DatasetTokens.Count("",Path.Combine(root,"x.py"),root,[],default);throw new Exception("Expected rejection: no python");}catch(InvalidOperationException e){Check(e.Message.Contains("Training lab"),"counting tokens without Python explains where to set it up");}
+    var sources=Path.Combine(root,"sources");Directory.CreateDirectory(sources);SourceChecks.Run(sources,Check);
+    var parquetRoot=Path.Combine(root,"parquet");Directory.CreateDirectory(parquetRoot);ParquetChecks.Run(parquetRoot,Check);
+    var hubRoot=Path.Combine(root,"hub");Directory.CreateDirectory(hubRoot);HubChecks.Run(hubRoot,Check);
+    var kaggleRoot=Path.Combine(root,"kaggle");Directory.CreateDirectory(kaggleRoot);KaggleChecks.Run(kaggleRoot,Check);
+    var enrichRoot=Path.Combine(root,"enrich");Directory.CreateDirectory(enrichRoot);EnrichChecks.Run(enrichRoot,Check);
     Console.WriteLine($"{checks} dataset checks passed");
 }
 finally { Directory.Delete(root,true); }

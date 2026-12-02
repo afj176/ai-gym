@@ -64,4 +64,17 @@ do { try Datasets.export(basic, to: scratch.appendingPathComponent("bundle-\(cas
 catch is DatasetError { check(true, "existing bundle cannot be overwritten") }
 
 try WorkflowChecks.run(repo: repo, check: check)
+try SourceChecks.run(repo: repo, check: check)
+try ParquetChecks.run(repo: repo, scratch: scratch, check: check)
+try AddDatasetChecks.run(repo: repo, scratch: scratch, check: check)
+try TokenChecks.run(repo: repo, scratch: scratch, check: check)
+try SourceNetChecks.run(scratch: scratch, check: check)
+try EnrichChecks.run(repo: repo, scratch: scratch, check: check)
+try AutopilotChecks.run(scratch: scratch, check: check)
+try HeldOutChecks.run(scratch: scratch, check: check)
+try ModelRuntimeChecks.run(repo: repo, scratch: scratch, check: check)
+try UseInCompareChecks.run(check: check)
+try ParityBChecks.run(repo: repo, scratch: scratch, check: check) // Datasets, Training lab and Compare parity (section B)
+try ModelLibraryChecks.run(scratch: scratch, check: check)
+try ShellChecks.run(repo: repo, scratch: scratch, check: check)
 print("\(checks) macOS core checks passed")

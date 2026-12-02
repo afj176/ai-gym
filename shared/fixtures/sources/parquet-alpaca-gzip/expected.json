@@ -1,0 +1,174 @@
+{
+  "file": "alpaca-gzip.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "D35603513BDB352448E24C44EE96E32D9795E85912323B6AAD5C1C4959CCB02B",
+  "columns": [
+    "instruction",
+    "input",
+    "output",
+    "meta",
+    "votes",
+    "checked"
+  ],
+  "rows": 3,
+  "cells": [
+    [
+      "Translate to French",
+      "cheese",
+      "fromage",
+      "{\u0022lang\u0022:\u0022fr\u0022,\u0022level\u0022:1}",
+      "3",
+      "true"
+    ],
+    [
+      "Name a colour",
+      "",
+      "Blue",
+      "{\u0022lang\u0022:\u0022en\u0022,\u0022level\u0022:2}",
+      "0",
+      ""
+    ],
+    [
+      "Translate to French",
+      "bread",
+      "pain",
+      "{\u0022lang\u0022:\u0022fr\u0022,\u0022level\u0022:1}",
+      "7",
+      "false"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "instruction",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 19
+    },
+    {
+      "Name": "input",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 6
+    },
+    {
+      "Name": "output",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 4
+    },
+    {
+      "Name": "meta",
+      "Kind": "object",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 23
+    },
+    {
+      "Name": "votes",
+      "Kind": "number",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 1
+    },
+    {
+      "Name": "checked",
+      "Kind": "yes/no",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 5
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "Alpaca",
+      "MessagesColumn": null,
+      "UserColumn": "instruction",
+      "InputColumn": "input",
+      "AssistantColumn": "output",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "instruction and output columns: an instruction dataset.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "Alpaca",
+    "MessagesColumn": null,
+    "UserColumn": "instruction",
+    "InputColumn": "input",
+    "AssistantColumn": "output",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 3,
+    "examples": 3,
+    "Removed": {},
+    "contentHash": "3C28A4F36EDE8AAF2EA3E11E6FC9276D5C94869A53A929DA02ACC9B6DCB7C336"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 3,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 1,
+    "Bytes": 451,
+    "LongestCharacters": 34,
+    "examples": 3,
+    "contentHash": "3C28A4F36EDE8AAF2EA3E11E6FC9276D5C94869A53A929DA02ACC9B6DCB7C336",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

@@ -1,0 +1,224 @@
+{
+  "file": "delta-v2-none.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "4F10B2276ABC5C2EBDD63BAE1F38EB19D0FAFE18F4A3185CCFFF78DA6ACCD59E",
+  "columns": [
+    "small",
+    "big",
+    "lengths",
+    "prefixed",
+    "codes",
+    "ratio",
+    "weight",
+    "count",
+    "stamp",
+    "tag"
+  ],
+  "rows": 700,
+  "cells": [
+    [
+      "-500",
+      "-9223372036854775808",
+      "",
+      "alpha0",
+      "MDAwMA==",
+      "0",
+      "-1e\u002B300",
+      "-1000000",
+      "2023-11-14T22:13:20.000Z",
+      "AAA="
+    ],
+    [
+      "419",
+      "-8588934589",
+      "x1",
+      "alphabet0",
+      "MDAwMQ==",
+      "",
+      "0.1",
+      "-934463",
+      "2023-11-15T22:13:20.000Z",
+      "AQc="
+    ],
+    [
+      "338",
+      "-8587934586",
+      "xx2",
+      "alphanumeric0",
+      "",
+      "0.2857143",
+      "0.2",
+      "-868926",
+      "2023-11-16T22:13:20.000Z",
+      "Ag4="
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "small",
+      "Kind": "number",
+      "Distinct": 636,
+      "DistinctCapped": false,
+      "Empty": 64,
+      "MedianLength": 3
+    },
+    {
+      "Name": "big",
+      "Kind": "number",
+      "Distinct": 468,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 11
+    },
+    {
+      "Name": "lengths",
+      "Kind": "text",
+      "Distinct": 646,
+      "DistinctCapped": false,
+      "Empty": 54,
+      "MedianLength": 21
+    },
+    {
+      "Name": "prefixed",
+      "Kind": "text",
+      "Distinct": 659,
+      "DistinctCapped": false,
+      "Empty": 41,
+      "MedianLength": 8
+    },
+    {
+      "Name": "codes",
+      "Kind": "text",
+      "Distinct": 100,
+      "DistinctCapped": false,
+      "Empty": 37,
+      "MedianLength": 8
+    },
+    {
+      "Name": "ratio",
+      "Kind": "number",
+      "Distinct": 669,
+      "DistinctCapped": false,
+      "Empty": 31,
+      "MedianLength": 8
+    },
+    {
+      "Name": "weight",
+      "Kind": "number",
+      "Distinct": 676,
+      "DistinctCapped": false,
+      "Empty": 24,
+      "MedianLength": 17
+    },
+    {
+      "Name": "count",
+      "Kind": "number",
+      "Distinct": 677,
+      "DistinctCapped": false,
+      "Empty": 23,
+      "MedianLength": 8
+    },
+    {
+      "Name": "stamp",
+      "Kind": "text",
+      "Distinct": 681,
+      "DistinctCapped": false,
+      "Empty": 19,
+      "MedianLength": 24
+    },
+    {
+      "Name": "tag",
+      "Kind": "text",
+      "Distinct": 256,
+      "DistinctCapped": false,
+      "Empty": 17,
+      "MedianLength": 4
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "lengths",
+      "InputColumn": null,
+      "AssistantColumn": "stamp",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The columns were not recognised. Choose which column is the prompt and which is the reply.",
+    "confident": false
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "lengths",
+    "InputColumn": null,
+    "AssistantColumn": "stamp",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 700,
+    "examples": 629,
+    "Removed": {
+      "A message is blank": 71
+    },
+    "contentHash": "CD4668BF64261157060DB658D0B5366F0E345FB1CA8CB64DFB16A6DB7DEA4F79"
+  },
+  "check": {
+    "Converted": 629,
+    "Duplicates": 0,
+    "Passed": 629,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 629,
+    "HeldOutEntities": 126,
+    "Training": 503,
+    "HeldOut": 126,
+    "Bytes": 107504,
+    "LongestCharacters": 63,
+    "examples": 629,
+    "contentHash": "CD4668BF64261157060DB658D0B5366F0E345FB1CA8CB64DFB16A6DB7DEA4F79",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

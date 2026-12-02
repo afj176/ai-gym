@@ -1,0 +1,1 @@
+{"data":[{"id":"a","conversations":[{"from":"system","value":"Brief."},{"from":"human","value":"Hi"},{"from":"gpt","value":"Hello"}]},{"id":"b","conversations":[{"from":"human","value":"Bye"},{"from":"gpt","value":"Goodbye"},{"from":"tool","value":"x"}]},{"id":"c","conversations":[{"from":"human","value":"Caf\u00e9 \ud83d\ude42?"},{"from":"gpt","value":"Oui <b>&</b>"}]}]}

@@ -274,11 +274,12 @@ public sealed partial class MainWindow
     }
 
     /// <summary>One message of a conversation, drawn as a chat bubble. Long bodies are truncated with an explicit expander.</summary>
-    static FrameworkElement Bubble(string role, string content)
+    /// <summary>contextOnly marks an assistant reply with weight 0: shown for review, never learned from.</summary>
+    static FrameworkElement Bubble(string role, string content, bool contextOnly = false)
     {
         const int limit = 1200;
         bool user = role == "user", system = role == "system";
-        var who = Muted(role, 11);
+        var who = Muted(contextOnly ? role + " · not learned from" : role, 11);
         who.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var text = Label(content.Length > limit ? content[..limit] + "…" : content, 13.5);
         text.IsTextSelectionEnabled = true;
@@ -294,7 +295,7 @@ public sealed partial class MainWindow
         bubble.HorizontalAlignment = user ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         // Leave a gutter on the opposite side so the speaker is readable without colour.
         bubble.Margin = user ? new Thickness(48, 0, 0, 0) : new Thickness(0, 0, 48, 0);
-        AutomationProperties.SetName(bubble, role + " message");
+        AutomationProperties.SetName(bubble, role + (contextOnly ? " message, not learned from" : " message"));
         return bubble;
     }
 
@@ -315,11 +316,10 @@ public sealed partial class MainWindow
             var dot = Xaml<Ellipse>($"<Ellipse {XamlNs} Width='10' Height='10' Fill='{{ThemeResource {brush}}}' VerticalAlignment='Center'/>");
             return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dot, Label(text, 13) } };
         }
-        var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20 };
-        legend.Children.Add(Legend("GymAccentBrush", $"Training · {train:N0} examples ({train * 100.0 / total:0.#}%)"));
-        legend.Children.Add(Legend("GymHeldOutBrush", $"Held out · {heldOut:N0} examples ({heldOut * 100.0 / total:0.#}%)"));
+        var legend = FlowGrid(250, Legend("GymAccentBrush", $"Training · {train:N0} examples ({train * 100.0 / total:0.#}%)"), Legend("GymHeldOutBrush", $"Held out · {heldOut:N0} examples ({heldOut * 100.0 / total:0.#}%)"));
+        legend.RowSpacing = 4;
         AutomationProperties.SetName(bar, $"Split: {train} training examples, {heldOut} held-out examples");
-        return new StackPanel { Spacing = 8, Children = { bar, new ScrollViewer { Content = legend, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled } } };
+        return new StackPanel { Spacing = 8, Children = { bar, legend } };
     }
 
     /// <summary>Page-level message strip. Returns the view and a setter; an empty message closes it.</summary>

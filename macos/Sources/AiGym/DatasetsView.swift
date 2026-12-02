@@ -1,7 +1,7 @@
 import AiGymCore
 import SwiftUI
 
-/// Datasets: import JSONL, review every example and the entity split, approve, export a bundle.
+/// Datasets: add AI Gym JSONL or your own files, review every example and the entity split, approve, export a bundle.
 struct DatasetsView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.gym) var gym
@@ -13,19 +13,30 @@ struct DatasetsView: View {
     @State private var approved = false
     @State private var exporting = false
     @State private var exported = false
+    /// The bundle folder the last export wrote, shown with Copy, Open folder and Use in Training lab.
+    @State private var exportedPath: String?
+    @State private var dropTargeted = false
     @State private var emptyMoment = "datasets.empty"
+    /// The Add dataset view is shown in place of the detail; the selection before it opened comes back on Cancel.
+    @State private var adding = false
+    @State private var beforeAdding: String?
+    @State private var session = AddDatasetSession()
+    /// The Enrich view is shown in place of the detail of the dataset it enriches.
+    @State private var enriching = false
+    @State private var enrich = EnrichSession()
 
     var current: Dataset? { saved.first { $0.id == selected } }
 
     var body: some View {
-        Page("Datasets", "Import conversations, review the split and export a training bundle.") {
+        Page("Datasets", "Add conversations, review the split and export a training bundle.") {
             NoticeBar(notice: $notice)
             HStack(alignment: .top, spacing: 16) {
                 Card {
                     Heading("Saved datasets")
-                    Button("Import JSONL") { importFile() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+                    Button("Add dataset") { addDataset() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity).disabled(session.loading)
+                    Button("Find one on Hugging Face or Kaggle") { addOnline() }.frame(maxWidth: .infinity)
                     ForEach(saved) { data in
-                        Button { selected = data.id; filter = 0; index = 0; approved = false; exported = false } label: {
+                        Button { adding = false; closeEnrich(); selected = data.id; filter = 0; index = 0; approved = false; exported = false; exportedPath = nil } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(data.name).font(.system(size: 14, weight: .bold))
                                 Muted("\(data.examples.count) examples · \(data.entities) entities", small: true)
@@ -35,19 +46,49 @@ struct DatasetsView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Muted("Each line needs an entity and role/content messages ending in an assistant response. Entity groups stay together in the deterministic 80/20 split.", small: true)
+                    Muted("An AI Gym JSONL file imports directly. CSV, TSV, JSON and other JSONL files open a step that turns their rows into conversations. Entity groups stay together in the deterministic 80/20 split.", small: true)
                 }
                 .frame(width: 300)
-                if let data = current { detail(data) } else {
+                if adding {
+                    AddDatasetView(session: $session, notice: $notice, saved: { data in added(data) }, closed: { closeAdd() })
+                } else if enriching && enrich.dataset != nil {
+                    EnrichView(session: $enrich, notice: $notice, saved: { data in added(data) }, closed: { closeEnrich() })
+                } else if let data = current { detail(data) } else {
                     Card {
                         EmptyState(moment: saved.isEmpty ? emptyMoment : "datasets.choose",
                                    title: saved.isEmpty ? "Bring some conversations" : "Choose a dataset",
-                                   detail: saved.isEmpty ? "Import a JSONL file to see its examples, the train / held-out split and its fingerprint here." : "Select a saved dataset on the left to review its examples and split.")
+                                   detail: saved.isEmpty ? "Add a dataset to see its examples, the train / held-out split and its fingerprint here." : "Select a saved dataset on the left to review its examples and split.")
                     }
                 }
             }
         }
         .task(id: model.revision) { refresh() }
+        .task(id: model.autopilotSequence) { await showAutopilot() }
+        // Shell: a dataset chosen in the title bar search opens here.
+        .onAppear { openRequested(model.openDataset) }
+        .onChange(of: model.openDataset) { _, id in openRequested(id) }
+        // Dropping files anywhere on the page adds them, same as the picker.
+        .dropDestination(for: URL.self) { urls, _ in dropped(urls); return true } isTargeted: { dropTargeted = $0 }
+        .overlay(alignment: .top) {
+            if dropTargeted {
+                Text(DatasetDrop.caption).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Capsule().fill(gym.tint)).overlay(Capsule().stroke(gym.accent)).padding(.top, 12).allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Dropped files: the supported ones are added as the file picker adds them; other file types are not imported.
+    func dropped(_ urls: [URL]) {
+        let accepted = DatasetDrop.accepted(urls.filter(\.isFileURL))
+        guard !accepted.isEmpty else { notice = Notice(text: DatasetDrop.unsupported, tone: .warn); return }
+        addFrom(accepted)
+    }
+
+    /// Shell: selects a dataset from the title bar search, as Windows selects it in the list.
+    func openRequested(_ id: String?) {
+        guard let id else { return }
+        adding = false; closeEnrich(); selected = id; filter = 0; index = 0; approved = false; exported = false
+        model.openDataset = nil
     }
 
     @ViewBuilder
@@ -68,8 +109,12 @@ struct DatasetsView: View {
                     }
                 }
                 .frame(height: 10)
-                Muted("\(data.examples.count - heldExamples) training · \(heldExamples) held out. \(held.count) of \(data.entities) entities are held out: the first ceil(20%) in SHA-256 order. An entity's examples always stay on one side.", small: true)
-                Text("Source SHA-256 \(data.sourceHash)").font(.system(size: 12)).foregroundStyle(gym.muted).textSelection(.enabled)
+                Muted("\(data.examples.count - heldExamples) training · \(heldExamples) held out. " + Datasets.splitNote(data), small: true)
+                ValueRow(label: "Source SHA-256", value: data.sourceHash)
+                HStack {
+                    Button("Enrich with AI") { startEnrich(data) }
+                    Muted("A chat model on this computer writes more ways to ask. The result is a new dataset; this one is not changed.", small: true)
+                }
             }
             Card {
                 Eyebrow("Step 2")
@@ -85,11 +130,11 @@ struct DatasetsView: View {
                     let example = items[min(index, items.count - 1)]
                     HStack {
                         Pill(held.contains(example.entity) ? "Held out" : "Training", color: held.contains(example.entity) ? gym.heldOut : gym.accent)
-                        Muted("Entity · \(example.entity)", small: true)
+                        Muted("Entity · \(example.entity)" + (example.origin == "generated" ? " · Generated by a model" : ""), small: true)
                     }
                     ForEach(Array(example.messages.enumerated()), id: \.offset) { _, message in
                         VStack(alignment: .leading, spacing: 4) {
-                            Eyebrow(message.role)
+                            Eyebrow(message.weight == 0 ? "\(message.role) · not learned from" : message.role)
                             Text(message.content).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(gym.raised))
@@ -110,6 +155,10 @@ struct DatasetsView: View {
                     if exported { Pose(moment: "datasets.exported", width: 144) }
                 }
                 Muted("Writes train.jsonl, evaluation.jsonl and a SHA-256 manifest into a new folder. Existing bundles are never overwritten.", small: true)
+                if exported, let exportedPath {
+                    ValueRow(label: DatasetDrop.exportedTo, value: exportedPath, folder: true)
+                    Button("Use in Training lab") { LabHandoff.trainingBundle = exportedPath; model.go(.training) }.buttonStyle(.borderedProminent)
+                }
             }
         }
     }
@@ -122,24 +171,132 @@ struct DatasetsView: View {
         }
     }
 
-    func importFile() {
-        guard let url = chooseFile("Import JSONL conversations", extensions: ["jsonl"]) else { return }
-        runInBackground({ () -> Dataset in
-            let data = try Datasets.importJSONL(url)
+    /// An AI Gym JSONL file chosen on its own still imports directly. Anything else opens the Add dataset view.
+    func addDataset() {
+        let urls = chooseFiles("Add a dataset", extensions: AddDatasetSession.fileTypes)
+        guard !urls.isEmpty else { return }
+        addFrom(urls)
+    }
+
+    /// Chosen or dropped files: an AI Gym JSONL file on its own imports directly; anything else opens (or joins) Add dataset.
+    func addFrom(_ urls: [URL]) {
+        if exporting || session.loading { notice = Notice(text: DatasetDrop.busy, tone: .warn); return }
+        if model.operationActive { notice = Notice(text: Shell.busyMessage, tone: .warn); return } // Shell: as Windows refuses imports
+        let already = adding
+        runInBackground({ () -> Dataset? in
+            guard let data = AddDatasetSession.directImport(urls, adding: already) else { return nil }
             try Datasets.save(data)
             return data
         }, done: { data in
-            emptyMoment = "datasets.imported"
-            refresh()
-            selected = data.id
-            approved = false
-            exported = false
-            notice = Notice(text: "Imported \(data.examples.count) examples from \(url.lastPathComponent). Review them before approving export.", tone: .success)
-            model.changed()
+            if let data { imported(data, from: urls[0]); return }
+            if !adding { beforeAdding = selected }
+            closeEnrich()
+            adding = true
+            selected = nil
+            if session.source != .files { session.stopSources(); session.choose(.files) }
+            openSources(urls, session: $session, notice: $notice)
         }, failed: { error in
             emptyMoment = error is DatasetError ? "datasets.issues" : "error"
             notice = Notice(text: describe(error), tone: .error)
         })
+    }
+
+    /// Opens the Add dataset view on Hugging Face, or where it was if it is already open.
+    func addOnline() {
+        closeEnrich()
+        if !adding {
+            beforeAdding = selected
+            session.choose(.hub)
+        }
+        adding = true
+        selected = nil
+    }
+
+    func imported(_ data: Dataset, from url: URL) {
+        emptyMoment = "datasets.imported"
+        refresh()
+        selected = data.id
+        approved = false
+        exported = false
+        notice = Notice(text: "Imported \(data.examples.count) examples from \(url.lastPathComponent). Review them before approving export.", tone: .success)
+        model.changed()
+    }
+
+    /// After Save the new dataset is selected for the usual review.
+    func added(_ data: Dataset) {
+        adding = false
+        enriching = false
+        refresh()
+        selected = data.id
+        filter = 0
+        index = 0
+        approved = false
+        exported = false
+        emptyMoment = "datasets.imported"
+        notice = Notice(text: "Saved \(data.examples.count) conversations as \(data.name). Review them before approving export.", tone: .success)
+        model.changed()
+    }
+
+    /// Cancel: forget the files and show what was selected before.
+    func closeAdd() {
+        adding = false
+        session.stopSources()
+        session = AddDatasetSession()
+        selected = beforeAdding
+    }
+
+    /// Opens Enrich with AI on a dataset, with the saved connections that can chat.
+    func startEnrich(_ data: Dataset) {
+        adding = false
+        enrich.open(data, connections: Connections.load())
+        enriching = true
+    }
+
+    /// Leaves Enrich, stopping any model calls; what the dataset showed before comes back.
+    func closeEnrich() {
+        enrich.stop()
+        enriching = false
+    }
+
+    /// Autopilot: shows on these screens what an approved Agent lab step just did, as if it had been typed and clicked here.
+    /// The search is typed into the Hugging Face panel, the review opens with its first rows, and a saved dataset is selected for
+    /// the usual review. Approving it for export stays with the user.
+    func showAutopilot() async {
+        guard let shown = model.autopilot else { return }
+        model.autopilot = nil
+        if case let .imported(dataset, _, _) = shown {
+            adding = false
+            closeEnrich()
+            session.stopSources()
+            session = AddDatasetSession()
+            refresh()
+            selected = dataset.id
+            filter = 0
+            index = 0
+            approved = false
+            exported = false
+            emptyMoment = "datasets.imported"
+            notice = Notice(text: "Autopilot saved \(dataset.examples.count) conversations as \(dataset.name). Only you can approve it for export, below. Agent lab is waiting for you.", tone: .success)
+            return
+        }
+        if !adding { beforeAdding = selected }
+        closeEnrich()
+        adding = true
+        selected = nil
+        if case let .search(query, _) = shown {
+            notice = Notice(text: "Autopilot is searching Hugging Face for \"\(query)\", as approved in Agent lab.", tone: .info)
+            session.stopSources()
+            session.choose(.hub)
+            session.hub.query = ""
+            for character in query {
+                session.hub.query.append(character)
+                try? await Task.sleep(nanoseconds: 35_000_000)
+                if Task.isCancelled { break }
+            }
+        } else {
+            notice = Notice(text: "Autopilot is reviewing a dataset, as approved in Agent lab. Nothing is downloaded yet.", tone: .info)
+        }
+        session.showAutopilot(shown)
     }
 
     func export(_ data: Dataset) {
@@ -148,19 +305,23 @@ struct DatasetsView: View {
         var target = parent.appendingPathComponent("ai-gym-bundle-\(safe.isEmpty ? "dataset" : safe)")
         var suffix = 2
         while FileManager.default.fileExists(atPath: target.path) { target = parent.appendingPathComponent("ai-gym-bundle-\(safe)-\(suffix)"); suffix += 1 }
+        // Shell: export is the window's one lab operation (Esc stops it before the bundle is written).
+        guard let operation = model.beginOperation() else { notice = Notice(text: Shell.busyMessage, tone: .warn); return }
         exporting = true
         let destination = target
         runInBackground({ () -> URL in
+            if operation.isCancelled { throw CancellationError() }
             let path = try Datasets.export(data, to: destination)
             Datasets.rememberBundle(name: data.name, path: path)
             return path
         }, done: { path in
-            exporting = false
+            exporting = false; model.endOperation(operation) // Shell
             exported = true
-            notice = Notice(text: "Exported a verified bundle to \(path.path). Open Training lab to use it.", tone: .success)
+            exportedPath = path.path
+            notice = Notice(text: DatasetDrop.exported, tone: .success)
         }, failed: { error in
-            exporting = false
-            notice = Notice(text: describe(error), tone: .error)
+            exporting = false; model.endOperation(operation) // Shell
+            notice = Notice(text: error is CancellationError ? Shell.cancelledMessage : describe(error), tone: error is CancellationError ? .info : .error)
         })
     }
 }

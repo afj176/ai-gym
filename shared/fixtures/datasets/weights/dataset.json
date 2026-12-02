@@ -1,0 +1,104 @@
+{
+  "Id": "00000000-0000-4000-8000-000000000005",
+  "Name": "input",
+  "Imported": "2026-12-01T09:30:00.1234567+00:00",
+  "SourceHash": "40212A9F3DABCDC857468E5BC7B050B5916632232F3DF72A7E662A0D1B9BA101",
+  "Examples": [
+    {
+      "entity": "billing",
+      "messages": [
+        {
+          "role": "user",
+          "content": "I was charged twice"
+        },
+        {
+          "role": "assistant",
+          "content": "Not my problem.",
+          "weight": 0
+        },
+        {
+          "role": "user",
+          "content": "Can someone help?"
+        },
+        {
+          "role": "assistant",
+          "content": "Sorry about that. I have refunded the duplicate charge."
+        }
+      ]
+    },
+    {
+      "entity": "billing",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Refund please"
+        },
+        {
+          "role": "assistant",
+          "content": "Done, it will arrive in 3 days.",
+          "weight": 1
+        }
+      ],
+      "origin": "generated"
+    },
+    {
+      "entity": "router",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Light is red"
+        },
+        {
+          "role": "assistant",
+          "content": "Restart it and wait two minutes.",
+          "weight": 1
+        }
+      ],
+      "origin": "generated"
+    },
+    {
+      "entity": "router",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Be brief."
+        },
+        {
+          "role": "user",
+          "content": "No signal"
+        },
+        {
+          "role": "assistant",
+          "content": "Check the cable."
+        }
+      ]
+    },
+    {
+      "entity": "wifi",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Slow in the evening"
+        },
+        {
+          "role": "assistant",
+          "content": "Try the 5 GHz band."
+        }
+      ]
+    },
+    {
+      "entity": "mesh",
+      "messages": [
+        {
+          "role": "user",
+          "content": "How do I reset it?"
+        },
+        {
+          "role": "assistant",
+          "content": "Hold the button for ten seconds."
+        }
+      ]
+    }
+  ],
+  "ContentHash": "83D4FA8619E7587B0C4169BCBB4732F1C491DCECDDA3B553EA3AD04A79FE9E5D"
+}

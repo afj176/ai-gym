@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Gym · Teach a local model. Keep the proof.</title>
-<meta name="description" content="AI Gym is a free, open source app for practicing with local AI: review JSONL datasets, train LoRA adapters on your own computer, and compare held-out answers from two models side by side. For Windows, Mac and Linux.">
+<meta name="description" content="AI Gym is a free, open source app for practicing with local AI: bring conversations from your own files, Hugging Face or Kaggle, train LoRA adapters on your own computer, and compare held-out answers from two models side by side. For Windows, Mac and Linux.">
 <link rel="canonical" href="https://ai-gym.site/">
 <meta name="theme-color" content="#10131A">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI Gym">
 <meta property="og:title" content="AI Gym · Teach a local model. Keep the proof.">
-<meta property="og:description" content="Train LoRA adapters on your own computer, then compare the answers side by side. Free and open source for Windows, Mac and Linux.">
+<meta property="og:description" content="Bring a dataset from your files, Hugging Face or Kaggle, train a LoRA adapter on your own computer, then compare the answers side by side. Free and open source for Windows, Mac and Linux.">
 <meta property="og:url" content="https://ai-gym.site/">
 <meta property="og:image" content="https://ai-gym.site/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="AI Gym: Teach a local model. Keep the proof. Scope, a friendly yellow oscilloscope, waves beside the headline.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="AI Gym · Teach a local model. Keep the proof.">
-<meta name="twitter:description" content="Train LoRA adapters on your own computer, then compare the answers side by side. Free and open source for Windows, Mac and Linux.">
+<meta name="twitter:description" content="Bring a dataset from your files, Hugging Face or Kaggle, train a LoRA adapter on your own computer, then compare the answers side by side. Free and open source for Windows, Mac and Linux.">
 <meta name="twitter:image" content="https://ai-gym.site/assets/og-image.png">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" href="favicon-32x32.png" type="image/png" sizes="32x32">
@@ -28,8 +28,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
-<link rel="stylesheet" href="styles.css?v=2.0.0">
-<script src="app.js?v=2.0.0" defer></script>
+<link rel="stylesheet" href="styles.css?v=2.1.0">
+<script src="app.js?v=2.1.0" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -62,7 +62,7 @@
     <div class="hero-copy rise">
       <p class="eyebrow teal"><span class="dot blink"></span>Local AI practice</p>
       <h1>Teach a local model.<br><span class="yellow">Keep the proof.</span></h1>
-      <p class="lede">Train a LoRA adapter on your own conversations, on your own computer. Then check what it learned: the same held-out prompts go to two models, and both answers are saved side by side.</p>
+      <p class="lede">Bring conversations from your own files, Hugging Face or Kaggle. Train a LoRA adapter on your own computer. Then check what it learned: the same held-out prompts go to two models, and both answers are saved side by side.</p>
       <div class="hero-download">
         <span class="label">Download for</span>
         <div class="os-buttons">
@@ -106,7 +106,7 @@
     <div class="section-head">
       <p class="eyebrow yellow">How it works</p>
       <h2>A practice session, start to finish.</h2>
-      <p class="lede">Four pages take you from raw conversations to saved evidence. The panels below are illustrations of each page with example data.</p>
+      <p class="lede">Four pages take you from raw conversations to saved evidence. The panels below are illustrations of each page with example data; real screenshots follow.</p>
     </div>
 
     <!-- 01 Datasets -->
@@ -115,11 +115,12 @@
       <div class="chapter-body">
         <div class="chapter-copy">
           <h3>Read your data first.</h3>
-          <p>Import a JSONL file of conversations and page through every example. AI Gym holds out about a fifth of the entities for testing, and an entity’s examples never land on both sides.</p>
+          <p>Bring conversations from your own JSONL, JSON, CSV, TSV or Parquet files, or find a public dataset on Hugging Face or Kaggle. AI Gym recognises the columns, you correct anything it got wrong, and every conversation is checked before it is saved.</p>
           <ul class="points p1">
-            <li>The split is deterministic: the same file always splits the same way.</li>
-            <li>Export waits until you approve the review.</li>
-            <li>The bundle carries a SHA-256 manifest of its files.</li>
+            <li>Duplicates, emails and phone numbers, and conversations too long for training are found for you.</li>
+            <li>About a fifth of the entities are held out for testing, or bring your own held-out file, such as a test split.</li>
+            <li>Enrich with AI: a local model rewrites questions in new words, and you review every one.</li>
+            <li>Export waits until you approve the review, and the bundle carries a SHA-256 manifest.</li>
           </ul>
         </div>
         <div class="chapter-art">
@@ -146,6 +147,7 @@
           <ul class="points p2">
             <li>Stop at a checkpoint and committed work is kept.</li>
             <li>Resume a paused run later from its latest checkpoint.</li>
+            <li>Runs on the CPU or a GPU: NVIDIA, AMD, Intel, or Apple’s on a Mac.</li>
             <li>The base model’s weights are never changed.</li>
           </ul>
         </div>
@@ -225,8 +227,8 @@
       <div class="chapter-body">
         <div class="chapter-copy">
           <h3>Let a model plan. You approve.</h3>
-          <p>In Agent lab, a local chat model proposes a small experiment using only five fixed tools. Each step shows its tool and exact arguments, and nothing runs until you approve it.</p>
-          <div class="tools"><span>dataset.inspect</span><span>dataset.quality</span><span>model.check</span><span>model.prompt</span><span>capability.request</span></div>
+          <p>In Agent lab, a local chat model proposes a small experiment using only eight fixed tools. Each step shows its tool and exact arguments, and nothing runs until you approve it. In Autopilot it can find, review and add a Hugging Face dataset while you watch the Datasets page do it.</p>
+          <div class="tools"><span>dataset.inspect</span><span>dataset.quality</span><span>model.check</span><span>model.prompt</span><span>capability.request</span><span>hub.search</span><span>hub.review</span><span>hub.import</span></div>
         </div>
         <div class="chapter-art">
           <div class="panel">
@@ -260,8 +262,20 @@
         <figcaption><strong>Home</strong><span>Picks up where you left off.</span></figcaption>
       </figure>
       <figure class="shot lift">
+        <img src="assets/hub-dataset.png" width="1600" height="1004" loading="lazy" alt="AI Gym Datasets with a Hugging Face dataset reviewed before download: its licence, commit, splits and first rows">
+        <figcaption><strong>Find a dataset</strong><span>Licence, splits and first rows before anything downloads.</span></figcaption>
+      </figure>
+      <figure class="shot lift">
+        <img src="assets/dataset-check.png" width="1600" height="1004" loading="lazy" alt="AI Gym's Check step with a dataset's test split chosen as the held-out file, and the size and token length cards">
+        <figcaption><strong>Check before saving</strong><span>Size, split and token lengths, your way.</span></figcaption>
+      </figure>
+      <figure class="shot lift">
         <img src="assets/training.png" width="1600" height="1004" loading="lazy" alt="AI Gym Training lab with a paused run, its loss chart and its latest checkpoint">
         <figcaption><strong>Training lab</strong><span>A paused run and its loss chart.</span></figcaption>
+      </figure>
+      <figure class="shot lift">
+        <img src="assets/compare.png" width="1600" height="1004" loading="lazy" alt="AI Gym Compare models: the base model and the adapter answer the same held-out prompt side by side">
+        <figcaption><strong>Compare models</strong><span>Both answers to the same held-out prompt.</span></figcaption>
       </figure>
       <figure class="shot lift">
         <img src="assets/linux-lab.png" width="1310" height="850" loading="lazy" alt="AI Gym Agent lab on Linux with a planned step waiting for review">
@@ -271,8 +285,8 @@
     <div class="models lift">
       <img src="assets/scope/17-connect.webp" width="372" height="360" loading="lazy" alt="Scope holding a cable, ready to connect">
       <div>
-        <h3>Works with the models you already have</h3>
-        <p>Scan folders for GGUF and Transformers models and start them with llama.cpp or Python, or connect to any OpenAI-compatible server already running on your computer.</p>
+        <h3>Works with the models you have, or finds new ones</h3>
+        <p>Search Hugging Face and download a model, or scan your folders for GGUF and Transformers models. Start &amp; connect detects your GPU and offers to install llama.cpp and Python for you, on Windows, Mac and Linux. Or connect to any OpenAI-compatible server already running on your computer.</p>
       </div>
     </div>
   </div>
@@ -331,8 +345,8 @@
       <div class="facts">
         <div class="fact"><h3>Local connections only</h3><p>Model connections must point at this computer: localhost or a loopback address.</p></div>
         <div class="fact"><h3>Plain files</h3><p>Datasets, runs and evidence are readable files in your profile folder.</p></div>
-        <div class="fact"><h3>Protected keys</h3><p>API keys you choose to remember are encrypted for your account or kept in your system keychain.</p></div>
-        <div class="fact"><h3>No telemetry</h3><p>AI Gym goes online only when you ask: to find or download a model, or to install a runtime.</p></div>
+        <div class="fact"><h3>Protected keys</h3><p>API keys and your Hugging Face token are encrypted for your account or kept in your system keychain.</p></div>
+        <div class="fact"><h3>No telemetry</h3><p>AI Gym goes online only when you ask: to find or download a model or dataset, or to install a runtime. A dataset’s own scripts are never run.</p></div>
       </div>
     </div>
     <div class="tree" role="img" aria-label="The AI Gym profile folder: a datasets folder with one file per dataset, a training folder for each run holding events.jsonl, committed checkpoints and the trained adapter, a comparisons folder of saved evidence, and ai-connections.json with local addresses only">
@@ -353,7 +367,7 @@
   <div class="wrap narrow download-inner">
     <img class="cheer bob" src="assets/scope/19-finish.webp" width="356" height="360" loading="lazy" alt="Scope cheering with both arms up">
     <h2 class="bigger">Start practicing.</h2>
-    <p class="lede center">A native app for Windows, Mac and Linux. Datasets and saved comparisons open on any of them.</p>
+    <p class="lede center">A native app for Windows, Mac and Linux, with the same features on each. Datasets, training runs and saved comparisons open on any of them.</p>
     <div class="tabs" role="tablist" aria-label="Platform">
       <button role="tab" id="tab-windows" data-tab="windows" aria-controls="panel-windows" aria-selected="true">Windows</button>
       <button role="tab" id="tab-mac" data-tab="mac" aria-controls="panel-mac" aria-selected="false">Mac</button>
@@ -373,7 +387,7 @@
       <ol class="steps">
         <li><span>1</span><span>Run the installer (no admin rights needed), or unzip the portable build.</span></li>
         <li><span>2</span><span>Start a model. AI Gym detects your GPU and offers to set up llama.cpp and Python.</span></li>
-        <li><span>3</span><span>Import a dataset and follow Scope from there.</span></li>
+        <li><span>3</span><span>Add a dataset and follow Scope from there.</span></li>
       </ol>
     </div>
 
@@ -382,14 +396,15 @@
         <div class="dl-title"><h3>AI Gym for Mac</h3><span class="pill yellow">Preview</span></div>
         <p class="meta">macOS 14 Sonoma or later · Apple silicon and Intel</p>
         <div class="dl-actions">
-          <a class="button" data-asset="mac" data-fallback="https://github.com/afj176/ai-gym/#macos" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-macOS.zip"><span data-label>Download for Mac</span> <span data-size="mac"></span></a>
+          <a class="button" data-asset="macdmg" data-fallback-asset="mac" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-macOS.dmg"><span data-label>Download for Mac</span> <span data-size="macdmg"></span></a>
+          <a class="button ghost" data-asset="mac" data-fallback="https://github.com/afj176/ai-gym/#macos" href="https://github.com/afj176/ai-gym/releases/latest/download/AiGym-macOS.zip"><span data-label>ZIP</span> <span data-size="mac"></span></a>
         </div>
         <p class="note">Not notarized yet. The first time, Control-click the app and choose Open.</p>
       </div>
       <ol class="steps">
-        <li><span>1</span><span>Unzip and move AI Gym to Applications.</span></li>
-        <li><span>2</span><span>Install llama.cpp, and a Python with PyTorch, Transformers and PEFT for training.</span></li>
-        <li><span>3</span><span>Import a dataset and follow Scope from there.</span></li>
+        <li><span>1</span><span>Open the disk image and drag AI Gym to Applications.</span></li>
+        <li><span>2</span><span>Start a model. AI Gym offers to set up llama.cpp with Metal and, on Apple silicon, Python for training.</span></li>
+        <li><span>3</span><span>Add a dataset and follow Scope from there.</span></li>
       </ol>
     </div>
 
@@ -404,8 +419,8 @@
       </div>
       <ol class="steps">
         <li><span>1</span><span>Extract the archive and run ./install.sh. No root needed.</span></li>
-        <li><span>2</span><span>Install llama.cpp, and a Python with PyTorch, Transformers and PEFT for training.</span></li>
-        <li><span>3</span><span>Open AI Gym from your app menu and import a dataset.</span></li>
+        <li><span>2</span><span>Start a model. AI Gym detects your GPU and offers to set up llama.cpp and Python.</span></li>
+        <li><span>3</span><span>Add a dataset and follow Scope from there.</span></li>
       </ol>
     </div>
 

@@ -7,11 +7,12 @@ import Glibc
 public struct Evidence: Identifiable, Sendable {
     public let url: URL
     public var data: JSON
+    public init(url: URL, data: JSON) { self.url = url; self.data = data }
     public var id: String { url.lastPathComponent }
     public var state: String { Compare.displayState(url, data["State"]?.string) }
     public var rows: [JSON] { data["Rows"]?.array ?? [] }
     public var pairs: [(JSON, JSON?)] {
-        stride(from: 0, to: rows.count, by: 2).map { (rows[$0], $0 + 1 < rows.count ? rows[$0 + 1] : nil) }
+        stride(from: 0, to: rows.count, by: 2).map { (rows[$0], $0 + 1 < rows.count ? Optional(rows[$0 + 1]) : Optional<JSON>.none) }
     }
 }
 
@@ -109,3 +110,80 @@ public enum Compare {
 }
 
 struct CancellationError: Error {}
+
+/// Compare models' setup help and evidence details, as MainWindow.GymCompare.cs words them. The view only lays these out.
+public enum CompareLab {
+    /// Why Compare held-out responses is disabled, or "" when it can run.
+    public static func setupReason(busy: Bool, comparing: Bool, connections: Int, datasets: Int, baseline: String?, candidate: String?, dataset: String?) -> String {
+        busy ? (comparing ? "Comparison in progress." : "Another lab operation is active.")
+            : connections < 2 ? "Save at least two model connections to compare."
+            : datasets == 0 ? "Import a dataset first; its held-out examples are the prompts."
+            : Store.isBlank(baseline) || Store.isBlank(candidate) || Store.isBlank(dataset) ? "Choose a baseline, a candidate and a dataset."
+            : baseline == candidate ? "Choose distinct baseline and candidate connections."
+            : ""
+    }
+
+    /// Open Models & connections and Open Datasets are offered while there is not enough to compare.
+    public static func showSetupLinks(busy: Bool, connections: Int, datasets: Int) -> Bool { !busy && (connections < 2 || datasets == 0) }
+
+    public static func datasetFact(_ dataset: Dataset) -> String {
+        let held = Datasets.heldOut(dataset)
+        let count = dataset.examples.filter { held.contains($0.entity) }.count
+        return "\(ChartFormat.n0(count)) held-out examples from \(ChartFormat.n0(held.count)) entities · \(ChartFormat.n0(min(Compare.maxPrompts, count))) will be sent to each model."
+    }
+
+    /// "1234ABCD…9F00EE" for a long hash; the full one goes in the tooltip.
+    public static func shortHash(_ hash: String) -> String { hash.count > 16 ? String(hash.prefix(8)) + "…" + String(hash.suffix(6)) : hash }
+    public static func entity(_ hash: String) -> (text: String, help: String) { ("entity " + shortHash(hash), "Entity SHA-256 · " + hash) }
+
+    /// The finish pill: "finish · length" warns when the model did not stop by itself.
+    public static func finish(_ reason: String?) -> (text: String, warn: Bool)? {
+        guard let reason, !reason.isEmpty else { return nil }
+        return ("finish · " + reason, reason != "stop")
+    }
+
+    public static func median(_ rows: [JSON]) -> String {
+        let values = rows.compactMap { $0["Milliseconds"]?.int }.sorted()
+        guard !values.isEmpty else { return "—" }
+        let middle = values.count / 2
+        let median = values.count % 2 == 1 ? Double(values[middle]) : Double(values[middle - 1] + values[middle]) / 2
+        return "\(ChartFormat.n0(median)) ms"
+    }
+
+    public static func matches(_ rows: [JSON]) -> String { rows.isEmpty ? "—" : "\(rows.filter { $0["ExactMatch"]?.bool == true }.count) / \(rows.count)" }
+
+    /// A held-out prompt's title in the list: its last user message, shortened.
+    public static func promptTitle(_ row: JSON, _ index: Int) -> String {
+        let text = (row["Prompt"]?.array ?? []).last { $0["Role"]?.string == "user" }?["Content"]?.string ?? ""
+        if Store.isBlank(text) { return "Example \(index + 1)" }
+        return text.count > 78 ? String(text.prefix(75)) + "…" : text
+    }
+
+    /// Client latency per held-out example, baseline beside candidate.
+    public static let latencyChart = ChartDefinition(kind: "Bar", x: "example", values: ["baseline", "candidate"], aggregate: "Sum", axis: "Category",
+                                                     sort: "Result order", title: "Client latency per held-out example", unit: "ms", palette: "Gym")
+
+    public static func latencyTable(_ evidence: Evidence) -> ChartTable {
+        let pairs = evidence.pairs
+        return ChartTable(columns: ["example", "baseline", "candidate"], rows: pairs.enumerated().map { index, pair in
+            [.text(String(index + 1)), .number(Double(pair.0["Milliseconds"]?.int ?? 0)), pair.1.map { .number(Double($0["Milliseconds"]?.int ?? 0)) } ?? .null]
+        })
+    }
+
+    public static func latencyCaption(_ evidence: Evidence, baseline: String, candidate: String) -> String {
+        "\(ChartFormat.n0(evidence.rows.count)) observed responses · baseline \(baseline) · candidate \(candidate) · latency is measured by this client, including streaming"
+    }
+
+    /// Shown above the examples of a comparison that ended early.
+    public static func interruptedNote(_ evidence: Evidence) -> String? {
+        guard evidence.state == "Interrupted" else { return nil }
+        return evidence.rows.isEmpty ? "Comparison ended before a response was saved. Run it again to collect new results."
+            : "Comparison ended early. Saved responses are shown below. Run it again for a complete comparison."
+    }
+
+    /// Before the first response arrives, a placeholder in the shape of an example shows that answers are on their way.
+    public static func waiting(_ evidence: Evidence) -> Bool { evidence.rows.isEmpty && evidence.state == "Running" }
+
+    public static func progress(_ evidence: Evidence, prompts: Int) -> String { "Observed \(evidence.rows.count)/\(prompts * 2) responses" }
+    public static let completedNotice = "Comparison completed. Both sets of responses are saved with the evidence file below."
+}

@@ -1,0 +1,3 @@
+{"entity":"pairs-zstd.parquet \u00B7 row 1","messages":[{"role":"user","content":"How do I reset?"},{"role":"assistant","content":"Hold the button."}]}
+{"entity":"pairs-zstd.parquet \u00B7 row 3","messages":[{"role":"user","content":"Where is my order?"},{"role":"assistant","content":"It ships today."}]}
+{"entity":"pairs-zstd.parquet \u00B7 row 4","messages":[{"role":"user","content":"Can I pay later?"},{"role":"assistant","content":"Yes, within 30 days."}]}

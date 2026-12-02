@@ -1,4 +1,8 @@
-"""Agent lab: plan with a local chat model, then review and approve every step before it runs."""
+"""Agent lab: plan with a local chat model, then review and approve every step before it runs.
+
+Autopilot's hub.* steps show what they did on the Datasets screens as they complete (window.autopilot_show), and a
+finished search or review has the planning model fill in the remaining steps from its real result (lab.refine).
+"""
 from __future__ import annotations
 
 import json
@@ -26,6 +30,14 @@ def chat_choices(items: list[connections.Connection]) -> list[connections.Connec
     return chosen
 
 
+EFFECTS = {
+    "ModelRequest": "Sends a request to the bound local model. ",
+    "Network": "Reads from Hugging Face over HTTPS; nothing is saved. ",
+    "SavesFiles": "Reads rows from Hugging Face and saves a new dataset, not approved for export. ",
+    "Read": "Reads local data only. ",
+}
+
+
 def build(window):
     notice = Notice()
     state = {"agents": [], "datasets": [], "runs": [], "run": None, "busy": None}
@@ -38,7 +50,8 @@ def build(window):
     cancel_button = button("Cancel")
     cancel_button.set_visible(False)
     plan_card = card(heading("Plan an experiment", 20),
-                     muted("The model can only choose from five fixed tools. Nothing runs until you review that step's exact arguments."),
+                     muted(f"The model can only choose from {len(lab.TOOLS)} fixed tools, including Autopilot's Hugging Face search, review and import. "
+                           "Nothing runs until you review that step's exact arguments."),
                      row(box(Gtk.Label(label="Chat connection", xalign=0), agent_box, spacing=4), box(Gtk.Label(label="Dataset", xalign=0), dataset_box, spacing=4)),
                      box(Gtk.Label(label="Objective", xalign=0), objective, spacing=4), row(propose_button, cancel_button))
     runs_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
@@ -84,7 +97,8 @@ def build(window):
         if upcoming:
             tool = lab.TOOL_IDS.get(upcoming["Tool"])
             review_title.set_text(f"{upcoming['Title']} · {upcoming['Tool']}")
-            review_effect.set_text(("Sends a request to the bound local model. " if tool and tool.effect == "ModelRequest" else "Reads local data only. ") + (tool.description if tool else ""))
+            effect = tool.effect if tool else "Read"
+            review_effect.set_text(EFFECTS.get(effect, EFFECTS["Read"]) + (tool.description if tool else ""))
             try:
                 review_args.set_text(json.dumps(json.loads(upcoming["Arguments"]), indent=2, ensure_ascii=False))
             except ValueError:
@@ -96,6 +110,8 @@ def build(window):
                      muted(f"{step['Tool']} · {step['Arguments']}", small=True)]
             if step.get("Result"):
                 parts.append(Gtk.Label(label=step["Result"]["Summary"], xalign=0, wrap=True))
+                if step["Result"].get("Qualification"):
+                    parts.append(muted(step["Result"]["Qualification"], small=True))
                 try:
                     pretty = json.dumps(json.loads(step["Result"]["Data"]), indent=2, ensure_ascii=False)
                 except ValueError:
@@ -148,6 +164,9 @@ def build(window):
         agent = state["agents"][agent_box.get_selected()]
         index = dataset_box.get_selected()
         data = state["datasets"][index - 1] if index > 0 else None
+        # Parity hook (window.py): one lab operation at a time; Esc and closing stop it at the next safe point.
+        if not window.begin_operation(cancel.set, notice.show):
+            return
         state["busy"] = "plan"
         cancel.clear()
         update_actions()
@@ -166,12 +185,15 @@ def build(window):
             empty_art.set_moment("error")
             notice.show(str(error), "error")
             update_actions()
-        run_async(lambda: lab.propose(prompt, agent, data, cancel), done_plan, failed)
+        window.run_operation(lambda: lab.propose(prompt, agent, data, cancel), done_plan, failed)
 
     def execute() -> None:
         run = state["run"]
         upcoming = next_step(run)
         if upcoming is None:
+            return
+        # Parity hook (window.py): one lab operation at a time; Esc and closing stop it at the next safe point.
+        if not window.begin_operation(cancel.set, notice.show):
             return
         state["busy"] = "step"
         cancel.clear()
@@ -180,18 +202,44 @@ def build(window):
         def changed(r) -> None:
             on_main(show, r)
 
-        def finished(_r) -> None:
+        def shown(view) -> None:
+            # Autopilot: the Datasets screens show what the step just did. Called on the step's thread.
+            target = getattr(window, "autopilot_show", None)
+            if target is not None:
+                on_main(target, view)
+
+        approved = approve.get_active()
+        number = run.data["Steps"].index(upcoming) + 1
+
+        def work() -> bool:
+            lab.execute(run, upcoming["Id"], approved, cancel, changed, shown)
+            return lab.refine(run, upcoming, cancel) if approved and lab.should_refine(run, upcoming) else False
+
+        def finished(refined) -> None:
             state["busy"] = None
             fill_runs()
             show(run)
-            if run.data["State"] in ("Failed", "SetupRequired"):
-                notice.show(upcoming.get("Error") or "The step did not complete.", "error" if run.data["State"] == "Failed" else "warn")
+            step_state = upcoming["State"]
+            if step_state == "Completed":
+                feeds = upcoming["Tool"] in lab.FEEDS_LATER_STEPS and any(s["State"] != "Completed" for s in run.data["Steps"])
+                notice.show(f"Step {number} completed. The model filled in the remaining steps from its result; review the next one below." if refined
+                            else f"Step {number} completed, but the model could not fill in the next steps from its result. Check their arguments before approving." if feeds
+                            else f"Step {number} completed. Review its result below.", "success")
+            elif step_state == "Cancelled":
+                notice.show(f"Step {number} was cancelled. Completed steps are kept; approve it again to retry.", "info")
+            elif step_state == "Failed":
+                notice.show(f"Step {number} failed: {upcoming.get('Error') or 'The step did not complete.'}", "error")
+            elif step_state == "SetupRequired":
+                notice.show(f"Step {number} needs setup: {upcoming.get('Error')}", "warn")
 
         def failed(error) -> None:
             state["busy"] = None
+            fill_runs()
+            if state["run"] is run:
+                show(run)
             notice.show(str(error), "error")
             update_actions()
-        run_async(lambda: lab.execute(run, upcoming["Id"], approve.get_active(), cancel, changed), finished, failed)
+        window.run_operation(work, finished, failed)
 
     def remove() -> None:
         if state["run"]:
@@ -205,5 +253,7 @@ def build(window):
     run_step.connect("clicked", lambda *_: execute())
     remove_button.connect("clicked", lambda *_: remove())
     window.demo["Agent lab"] = lambda: state["runs"] and show(state["runs"][0])
+    window.demo["Agent lab run"] = show
+    window.lab_detail = detail
     show(None)
     return page("Agent lab", "A local model plans; you approve every step.", content), refresh

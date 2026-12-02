@@ -1,0 +1,141 @@
+{
+  "file": "long.csv",
+  "format": "CSV",
+  "encoding": "UTF-8",
+  "delimiter": "Comma",
+  "sha256": "E0980F47A57B2F42842ED5E21545835BB07C80A5ACE2D69B0E355012885F35B0",
+  "columns": [
+    "chat",
+    "who",
+    "text"
+  ],
+  "rows": 152,
+  "cells": [
+    [
+      "c1",
+      "user",
+      "turn 0"
+    ],
+    [
+      "c1",
+      "assistant",
+      "turn 1"
+    ],
+    [
+      "c1",
+      "user",
+      "turn 2"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "chat",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    },
+    {
+      "Name": "who",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 9
+    },
+    {
+      "Name": "text",
+      "Kind": "text",
+      "Distinct": 152,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 7
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "who",
+      "InputColumn": null,
+      "AssistantColumn": "text",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": "chat",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The columns were not recognised. Choose which column is the prompt and which is the reply.",
+    "confident": false
+  },
+  "mapping": {
+    "Shape": "TurnPerRow",
+    "MessagesColumn": null,
+    "UserColumn": "who",
+    "InputColumn": null,
+    "AssistantColumn": "text",
+    "SystemColumn": null,
+    "ConversationColumn": "chat",
+    "OrderColumn": null,
+    "SpeakerColumn": "who",
+    "TextColumn": "text",
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {
+      "user": "user",
+      "assistant": "assistant"
+    },
+    "EntityColumn": "chat",
+    "SystemPrompt": "S",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 2,
+    "examples": 4,
+    "Removed": {},
+    "contentHash": "A4DAE0102E02172957D79D93B30D0B7B4FDFBD73815F7B43AB39A1C75D10D52D"
+  },
+  "check": {
+    "Converted": 4,
+    "Duplicates": 0,
+    "Passed": 4,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 3,
+    "HeldOut": 1,
+    "Bytes": 6132,
+    "LongestCharacters": 459,
+    "examples": 4,
+    "contentHash": "A4DAE0102E02172957D79D93B30D0B7B4FDFBD73815F7B43AB39A1C75D10D52D",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

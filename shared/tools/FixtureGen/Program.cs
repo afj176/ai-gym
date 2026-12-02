@@ -26,6 +26,16 @@ var cases = new Dictionary<string, byte[]>
     // CRLF line endings, a UTF-8 byte order mark and blank lines are accepted on import.
     ["crlf-bom"] = [.. new byte[] { 0xEF, 0xBB, 0xBF }, .. utf8.GetBytes("\r\n" + string.Join("\r\n\r\n", Enumerable.Range(0, 7).Select(i => Row("e" + i, ("user", "Q" + i), ("assistant", "A" + i)))) + "\r\n")],
     ["many-entities"] = utf8.GetBytes(string.Join("\n", Enumerable.Range(0, 46).Select(i => Row($"customer-{i % 23:00}", ("user", $"Ticket {i}"), ("assistant", $"Resolved {i}"))))),
+    // Optional members: "weight" on assistant replies (0 keeps a reply as context only) and "origin" on rows a model wrote.
+    ["weights"] = utf8.GetBytes(string.Join("\n",
+    [
+        """{"entity":"billing","messages":[{"role":"user","content":"I was charged twice"},{"role":"assistant","content":"Not my problem.","weight":0},{"role":"user","content":"Can someone help?"},{"role":"assistant","content":"Sorry about that. I have refunded the duplicate charge."}]}""",
+        """{"entity":"billing","messages":[{"role":"user","content":"Refund please"},{"role":"assistant","content":"Done, it will arrive in 3 days.","weight":1}],"origin":"generated"}""",
+        """{"entity":"router","origin":"generated","messages":[{"content":"Light is red","role":"user"},{"weight":1,"role":"assistant","content":"Restart it and wait two minutes."}],"note":"unknown members are ignored"}""",
+        """{"entity":"router","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"No signal"},{"role":"assistant","content":"Check the cable.","weight":null}],"origin":null}""",
+        Row("wifi", ("user", "Slow in the evening"), ("assistant", "Try the 5 GHz band.")),
+        Row("mesh", ("user", "How do I reset it?"), ("assistant", "Hold the button for ten seconds.")),
+    ]) + "\n"),
 };
 var invalid = new Dictionary<string, string>
 {
@@ -37,6 +47,12 @@ var invalid = new Dictionary<string, string>
     ["not-json"] = "Messages: hello\n" + Row("b", ("user", "Q"), ("assistant", "A")),
     ["null-rows"] = "null\nnull",
     ["null-messages"] = "{\"entity\":\"a\",\"messages\":[null,null]}\n{\"entity\":\"b\",\"messages\":[null,null]}",
+    ["bad-weight"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + """{"entity":"b","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A","weight":2}]}""",
+    ["fractional-weight"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + """{"entity":"b","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A","weight":1.0}]}""",
+    ["boolean-weight"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + """{"entity":"b","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A","weight":true}]}""",
+    ["weight-on-user"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + """{"entity":"b","messages":[{"role":"user","content":"Q","weight":1},{"role":"assistant","content":"A"}]}""",
+    ["nothing-to-learn"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + """{"entity":"b","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A","weight":0}]}""",
+    ["bad-origin"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + """{"entity":"b","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A"}],"origin":"scraped"}""",
     ["empty-entity"] = Row("a", ("user", "Q"), ("assistant", "A")) + "\n" + Row("", ("user", "Q"), ("assistant", "A")),
 };
 
@@ -83,6 +99,8 @@ var ids = new[] { ("/models/qwen2.5-0.5b", (string?)null), ("/home/user/models/t
         return new { Task = "Chat", Model = x.Item1, Adapter = x.Item2, Id = new Guid(System.Security.Cryptography.SHA256.HashData(utf8.GetBytes(text))[..16]).ToString() };
     });
 GymFiles.Atomic(Path.Combine(output, "..", "managed-ids.json"), ids);
+// Golden cases for adding a dataset from your own files sit beside the dataset cases.
+SourceFixtures.Write(Path.GetFullPath(Path.Combine(output, "..", "sources")));
 var rejected = Path.Combine(output, "invalid");
 if (Directory.Exists(rejected)) Directory.Delete(rejected, true);
 Directory.CreateDirectory(rejected);

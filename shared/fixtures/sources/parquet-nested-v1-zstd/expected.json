@@ -1,0 +1,225 @@
+{
+  "file": "nested-v1-zstd.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "B053F5ADCF71E8C00FED4A606BB92F406A15E69E121ADDE498EE1718CE3B4AD8",
+  "columns": [
+    "row",
+    "ints",
+    "strings",
+    "record",
+    "scores",
+    "messages",
+    "required",
+    "deep",
+    "keyed",
+    "words"
+  ],
+  "rows": 210,
+  "cells": [
+    [
+      "0",
+      "[1,2]",
+      "[[\u0022a\u0022],[]]",
+      "{\u0022a\u0022:1,\u0022b\u0022:{\u0022c\u0022:\u0022x\u0022,\u0022d\u0022:[1.5,null]}}",
+      "[{\u0022key\u0022:\u0022k1\u0022,\u0022value\u0022:1},{\u0022key\u0022:\u0022k2\u0022,\u0022value\u0022:null}]",
+      "[{\u0022role\u0022:\u0022user\u0022,\u0022content\u0022:\u0022Hi\u0022},{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Hello\u0022}]",
+      "[1]",
+      "[[[1]]]",
+      "[{\u0022key\u0022:1,\u0022value\u0022:[\u0022a\u0022,null]},{\u0022key\u0022:2,\u0022value\u0022:null}]",
+      ""
+    ],
+    [
+      "1",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "[]",
+      "",
+      "",
+      "[\u0022w0\u0022]"
+    ],
+    [
+      "2",
+      "[]",
+      "[null,[\u0022b\u0022,null]]",
+      "{\u0022a\u0022:null,\u0022b\u0022:null}",
+      "[]",
+      "[]",
+      "[2,3]",
+      "[[null,[2,3]]]",
+      "[{\u0022key\u0022:3,\u0022value\u0022:[]}]",
+      "[\u0022w0\u0022,\u0022w1\u0022]"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "row",
+      "Kind": "number",
+      "Distinct": 210,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 3
+    },
+    {
+      "Name": "ints",
+      "Kind": "list",
+      "Distinct": 5,
+      "DistinctCapped": false,
+      "Empty": 35,
+      "MedianLength": 5
+    },
+    {
+      "Name": "strings",
+      "Kind": "list",
+      "Distinct": 6,
+      "DistinctCapped": false,
+      "Empty": 30,
+      "MedianLength": 10
+    },
+    {
+      "Name": "record",
+      "Kind": "object",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 42,
+      "MedianLength": 31
+    },
+    {
+      "Name": "scores",
+      "Kind": "list",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 42,
+      "MedianLength": 47
+    },
+    {
+      "Name": "messages",
+      "Kind": "list",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 42,
+      "MedianLength": 71
+    },
+    {
+      "Name": "required",
+      "Kind": "list",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 3
+    },
+    {
+      "Name": "deep",
+      "Kind": "list",
+      "Distinct": 5,
+      "DistinctCapped": false,
+      "Empty": 35,
+      "MedianLength": 6
+    },
+    {
+      "Name": "keyed",
+      "Kind": "list",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 53,
+      "MedianLength": 22
+    },
+    {
+      "Name": "words",
+      "Kind": "list",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 24,
+      "MedianLength": 6
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "The columns were not recognised. Choose which column is the prompt and which is the reply.",
+    "confident": false
+  },
+  "mapping": {
+    "Shape": "Messages",
+    "MessagesColumn": "messages",
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 210,
+    "examples": 84,
+    "Removed": {
+      "No assistant reply": 42,
+      "Not a list of messages": 84
+    },
+    "contentHash": "84B3681F0A2AC732A6BBB39D987F2C99C7D2988D8CA0A70B643400928404FDB7"
+  },
+  "check": {
+    "Converted": 84,
+    "Duplicates": 82,
+    "Passed": 2,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 1,
+    "HeldOut": 1,
+    "Bytes": 305,
+    "LongestCharacters": 17,
+    "examples": 2,
+    "contentHash": "4F15EDB0EBEF79BDB73155019D0A7363A3EC74664005975B207B702429F44499",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

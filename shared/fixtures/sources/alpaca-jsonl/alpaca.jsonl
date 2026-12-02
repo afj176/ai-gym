@@ -1,0 +1,4 @@
+{"instruction":"Translate to French","input":"cheese","output":"fromage","category":"translate"}
+{"instruction":"Name a colour","input":"","output":"Blue","category":"open"}
+{"instruction":"Translate to French","input":"bread","output":"pain","category":"translate"}
+{"instruction":"Name a fruit","input":"","output":"Pear","category":"open"}

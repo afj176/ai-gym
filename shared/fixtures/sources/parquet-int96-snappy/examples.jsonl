@@ -1,0 +1,3 @@
+{"entity":"int96-snappy.parquet \u00B7 row 1","messages":[{"role":"user","content":"launch"},{"role":"assistant","content":"2025-07-01T09:14:02.123456789"}]}
+{"entity":"int96-snappy.parquet \u00B7 row 2","messages":[{"role":"user","content":"before 1970"},{"role":"assistant","content":"1969-12-30T23:59:59.999999999"}]}
+{"entity":"int96-snappy.parquet \u00B7 row 4","messages":[{"role":"user","content":"nanos"},{"role":"assistant","content":"1970-01-01T00:00:00.000000007"}]}

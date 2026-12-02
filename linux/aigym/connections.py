@@ -8,6 +8,7 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
+import re
 import threading
 import time
 import uuid
@@ -107,13 +108,46 @@ class Connection:
 _lock = threading.Lock()
 
 
+UNREADABLE = "AI settings could not be read. Existing file preserved. Repair ai-connections.json before saving."
+
+
+class Unreadable(ValueError):
+    """ai-connections.json exists but could not be read; it is kept as it is and nothing overwrites it."""
+
+
+def load_error() -> str | None:
+    """Why ai-connections.json could not be read, or None when it reads (or does not exist yet)."""
+    try:
+        _read()
+        return None
+    except Unreadable as error:
+        return str(error)
+
+
+def _read() -> list:
+    try:
+        raw = store.read_json(FILE, [])
+    except (OSError, ValueError, UnicodeDecodeError) as error:
+        raise Unreadable(f"{UNREADABLE} ({error})") from error
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
+        raise Unreadable(f"{UNREADABLE} (It does not hold a list of connections.)")
+    return raw
+
+
 def load() -> list[Connection]:
-    raw = store.read_json(FILE, []) or []
-    return [Connection.from_json(x) for x in raw if isinstance(x, dict)]
+    """Saved connections; an unreadable file reads as none, and save_all then refuses to replace it."""
+    try:
+        raw = _read()
+    except Unreadable:
+        return []
+    return [Connection.from_json(x) for x in raw]
 
 
 def save_all(items: list[Connection]) -> None:
     with _lock:
+        _read()
         store.write_json(FILE, [c.to_json() for c in items])
 
 
@@ -171,6 +205,15 @@ class _Keys:
             except Exception:  # noqa: BLE001
                 pass
 
+    def remembered(self, connection_id: str) -> bool:
+        """Whether the keyring holds a key for this connection (Windows: a saved Secret)."""
+        if not self._secret:
+            return False
+        try:
+            return bool(self._secret.password_lookup_sync(self._schema, {"id": connection_id}, None))
+        except Exception:  # noqa: BLE001
+            return False
+
     def forget(self, connection_id: str) -> None:
         self.set(connection_id, "", False)
         self.session.pop(connection_id, None)
@@ -214,18 +257,40 @@ def request(endpoint: str, method: str, path: str, key: str = "", body: Any = No
         conn.close()
 
 
+MODEL_REQUIRED = "Choose or enter the exact model ID before testing inference."
+
+
 def _failure(error: Exception) -> tuple[str, str]:
+    """LocalAiClient.Check's failure states, in Windows' words."""
     if isinstance(error, HttpError):
         if error.status in (404, 405, 501):
-            return "Unavailable", f"The server does not offer this ({error.status})."
+            return "Unavailable", (f"HTTP {error.status}: this endpoint does not expose this capability in its current configuration. "
+                                   "Other capabilities can still work. Check the server route and configuration.")
         if error.status in (401, 403):
-            return "Failed", f"The server refused the request ({error.status}). Check the API key."
-        return "Failed", f"The server returned {error.status}."
+            return "Failed", f"HTTP {error.status}: check this connection's API key and server access settings."
+        return "Failed", f"HTTP {error.status}: the server could not complete this check. Retry or inspect its local logs."
     if isinstance(error, TimeoutError) or "timed out" in str(error).lower():
-        return "Timed out", "No answer within 60 seconds."
+        return "Timed out", "No completed response within 60 seconds; model load time may contribute."
     if isinstance(error, (ConnectionError, OSError)):
-        return "Unreachable", "Nothing is listening at this address. Start the server and check again."
-    return "Invalid response", str(error)[:500]
+        return "Unreachable", "Could not complete a connection to the local endpoint. Check its address, TLS and server state."
+    if isinstance(error, _ModelRequired):
+        return "Invalid response", MODEL_REQUIRED
+    return "Invalid response", "The response did not match the expected capability format, or exceeded the response limit."
+
+
+class _ModelRequired(ValueError):
+    pass
+
+
+def _empty_detail(finish: Any, data: dict) -> str:
+    detail = {"stop": "The model stopped before returning any visible assistant text.",
+              "length": "The model used its answer budget without returning visible assistant text.",
+              "content_filter": "The server filtered the answer and returned no visible assistant text."}.get(finish, "The model returned no visible assistant text.")
+    usage = data.get("usage") if isinstance(data, dict) else None
+    tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+    if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0:
+        detail += f" The server reported {tokens:,} generated {'token' if tokens == 1 else 'tokens'}."
+    return detail
 
 
 def check(connection: Connection, capability: int, key: str = "") -> dict:
@@ -240,10 +305,11 @@ def check(connection: Connection, capability: int, key: str = "") -> dict:
                 raise ValueError("The server listed a model without an id.")
             ids = list(dict.fromkeys(ids))
             record["Models"] = ids
-            record["Detail"] = ("Model IDs: " + ", ".join(ids))[:2000] if ids else "The server answered but lists no model IDs."
+            names = ", ".join(ids)
+            record["Detail"] = "Model IDs: " + names[:2000] if ids else "Server returned no model IDs; inference remains untested."
         elif capability == CHAT:
             if not connection.model.strip():
-                raise ValueError("Enter the exact model ID first.")
+                raise _ModelRequired(MODEL_REQUIRED)
             for budget in (32, 128):
                 body = {"model": connection.model, "messages": [{"role": "user", "content": "Reply with OK."}], "max_tokens": budget,
                         "stream": False, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none"}
@@ -252,9 +318,9 @@ def check(connection: Connection, capability: int, key: str = "") -> dict:
                 answer = (choice.get("message") or {}).get("content") or ""
                 finish = choice.get("finish_reason")
                 if answer.strip():
-                    record["Detail"] = "Answered a short chat request."
+                    record["State"], record["Detail"] = "Passed", "Completed a bounded synthetic chat request. No user content was included."
                     break
-                record["State"], record["Detail"] = "Empty response", f"Finished with {finish or 'no reason'} and no text."
+                record["State"], record["Detail"] = "Empty response", _empty_detail(finish, data)
                 if finish != "length":
                     break
         else:
@@ -269,6 +335,97 @@ def record_check(connection: Connection, result: dict) -> Connection:
     if result["Capability"] == CHAT and result["State"] == "Passed":
         connection.observed_context = observe_context(connection, keys.get(connection.id))
     return connection
+
+
+# ---- The connection editor's rules (MainWindow.AiConnections.cs) ----
+PURPOSES = {MODELS: "Discover model IDs; this does not test inference", CHAT: "Model comparisons and Agent lab experiments"}
+
+
+def when(text: str | None) -> float | None:
+    """Seconds since the epoch for a saved .NET round-trip timestamp."""
+    if not text:
+        return None
+    try:
+        value = datetime.fromisoformat(re.sub(r"\.(\d{6})\d+", r".\1", str(text)).replace("Z", "+00:00"))
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
+    except ValueError:
+        return None
+
+
+def stamp(text: str | None) -> str:
+    """A saved time as the editor shows it (Windows: the short date and time, "g")."""
+    seconds = when(text)
+    return time.strftime("%d %b %Y %H:%M", time.localtime(seconds)) if seconds is not None else "—"
+
+
+def reported_models(connection: Connection | None) -> list[str]:
+    """The picker "Models reported by this endpoint": the last passing Models check's IDs."""
+    last = connection.last_check(MODELS) if connection else None
+    return list(last.get("Models") or []) if last and last.get("State") == "Passed" else []
+
+
+def budget_choices(connection: Connection | None) -> list[int]:
+    """The Request budget choices: 0 is "Auto · server limits"; token budgets need a context the server counts exactly."""
+    from . import memory
+    observed = (connection.observed_context or {}) if connection else {}
+    limit = observed.get("Tokens") if observed.get("ExactCounting") else None
+    existing = connection.request_budget if connection else None
+    values = memory.context_choices(limit if isinstance(limit, int) else None, existing)
+    if isinstance(existing, int) and existing not in values:
+        values.append(existing)
+    return values
+
+
+def budget_label(tokens: int) -> str:
+    return "Auto · server limits" if tokens == 0 else f"{tokens:,} tokens"
+
+
+def reported_context(connection: Connection | None) -> str:
+    observed = connection.observed_context if connection else None
+    if observed and observed.get("Tokens"):
+        return f"Reported server context · {observed['Tokens']:,} tokens · {stamp(observed.get('At'))}"
+    return "Reported server context · Unknown"
+
+
+def check_report(connection: Connection | None, readable: bool = True) -> str:
+    """The Check details text: what the connection is ready for, then each capability's dated observation."""
+    if not readable:
+        return "AI settings could not be read. Existing file preserved. Repair ai-connections.json before saving."
+    ready = [CAPABILITY_NAMES[c["Capability"]] for c in (connection.checks if connection else [])
+             if c.get("State") == "Passed" and c.get("Capability") not in (MODELS, None) and c.get("Capability") in CAPABILITY_NAMES]
+    parts = []
+    for capability in (MODELS, CHAT):
+        last = connection.last_check(capability) if connection else None
+        state = last.get("State") if last else None
+        shown = {"Passed": "Available", "Unavailable": "Not available on this endpoint", None: "Not checked"}.get(state, f"Needs attention: {state}")
+        parts.append(f"{CAPABILITY_NAMES[capability]}: {shown}\n{PURPOSES[capability]}"
+                     + (f"\nChecked {stamp(last.get('At'))}\n{last.get('Detail') or ''}" if last else ""))
+    return (("Ready for: " + ", ".join(ready)) if ready else "No inference capability verified yet. Save, then check the capability you need.") \
+        + "\nEach check is a separate dated observation of the saved settings.\n\n" + "\n\n".join(parts)
+
+
+def edited(old: Connection | None, name: str, endpoint: str, model: str, key: str, old_key: str, budget: int | None) -> Connection:
+    """Save: a new or changed connection. Checks survive only for the same endpoint and key (Chat also needs the same model);
+    the request budget and the reported context only when endpoint, model and key are all unchanged."""
+    address = validate_endpoint(endpoint)
+    if not name.strip():
+        raise ValueError("Enter a connection name.")
+    model = model.strip()
+    c = Connection(old.id if old else new_id(), name.strip(), address, model)
+    if old is not None:
+        same_target = old.endpoint == address and key == old_key
+        same = same_target and old.model == model
+        c.managed_capability = old.managed_capability if old.endpoint == address and old.model == model else None
+        c.request_budget = budget if same else None
+        c.observed_context = old.observed_context if same else None
+        c.checks = [x for x in old.checks if x.get("Capability") == MODELS or old.model == model] if same_target else []
+        c.extra = dict(old.extra)
+    return c
+
+
+def library_entries(saved: list[Connection]) -> list[Connection]:
+    """The saved connections the Library lists beside local weights: language-model ones (unmanaged or managed chat)."""
+    return [c for c in saved if c.managed_capability in (None, CHAT)]
 
 
 # ---- Server detection and output fitting (ChatServer / MeasureChat / FitOutput) ----

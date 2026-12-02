@@ -1,8 +1,9 @@
 # Builds AI Gym for Windows, macOS and Linux and attaches every package to one GitHub Release.
-# Push a tag such as v1.2.3, or run it by hand from the Actions tab with a version number.
+# A merged pull request runs this through release-on-merge.yml after it bumps the version and pushes the tag.
+# It can also run from a pushed tag such as v1.2.3, or by hand from the Actions tab with a version number.
 # Each release carries versioned files plus stable-named copies, so the website's download buttons
 # can always point at releases/latest/download/<name>:
-#   AiGym-Setup-x64.exe · AiGym-win-x64.zip · AiGym-macOS.zip · AiGym-linux.tar.gz
+#   AiGym-Setup-x64.exe · AiGym-win-x64.zip · AiGym-macOS.dmg · AiGym-macOS.zip · AiGym-linux.tar.gz
 name: Release
 
 on:
@@ -13,6 +14,16 @@ on:
       version:
         description: Version to build (for example 1.2.3)
         required: true
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build, such as 1.2.3
+        required: true
+        type: string
+      ref:
+        description: The tag to build, such as v1.2.3
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -29,7 +40,7 @@ jobs:
     steps:
       - id: version
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then v="${{ github.event.inputs.version }}"; else v="${GITHUB_REF_NAME#v}"; fi
+          v="${{ inputs.version }}"; v="${v:-${GITHUB_REF_NAME#v}}"; v="${v#v}"
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Version must look like 1.2.3, got '$v'"; exit 1; }
           echo "value=$v" >> "$GITHUB_OUTPUT"
 
@@ -38,6 +49,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -70,6 +83,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - name: Contract checks
         working-directory: macos
         run: swift run AiGymChecks "$GITHUB_WORKSPACE"
@@ -81,6 +96,11 @@ jobs:
           mkdir -p release
           cp "macos/build/$APP-$v-macOS.zip" release/
           cp "macos/build/$APP-$v-macOS.zip" "release/$APP-macOS.zip"
+          # The disk image is optional: build-app.sh keeps the zip when it cannot be made.
+          if [ -f "macos/build/$APP-$v-macOS.dmg" ]; then
+            cp "macos/build/$APP-$v-macOS.dmg" release/
+            cp "macos/build/$APP-$v-macOS.dmg" "release/$APP-macOS.dmg"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -91,6 +111,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - name: GTK 4 and libadwaita
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11
       - name: Checks

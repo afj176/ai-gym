@@ -69,10 +69,14 @@ public sealed partial class MainWindow
         executeReason.VerticalAlignment = VerticalAlignment.Center;
         var approval = new StackPanel { Spacing = 10, Children = { approved, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { execute, executeReason } } } };
         var approvalCard = Surface(approval, "GymTintBrush", 14, 16, border: false);
+        // Removing an experiment deletes its saved steps; datasets and training runs its steps saved stay.
+        var removeRun = Button("Remove experiment", (_, _) => { }, false);
+        removeRun.HorizontalAlignment = HorizontalAlignment.Right;
+        AutomationProperties.SetHelpText(removeRun, "Deletes this experiment's saved steps. Datasets and training runs it saved stay.");
         var runView = new StackPanel
         {
             Spacing = 14,
-            Children = { Stack(Row(runState, runTitle), binding), TwoPane(CardFrame(Stack(Heading("Proposed steps", 18), planList)), Stack(steps, approvalCard), 2, 5, 740) }
+            Children = { Stack(Row(runState, runTitle), binding), removeRun, TwoPane(CardFrame(Stack(Heading("Proposed steps", 18), planList)), Stack(steps, approvalCard), 2, 5, 740) }
         };
         var empty = EmptyState("09-inspect-sample", "No experiment open", "Propose a plan above, or open a saved experiment. Each proposed step shows its tool and exact arguments before anything runs.");
         // Scope changes mood on the empty panel: thinking while the model plans, encouraging after a failure.
@@ -98,6 +102,7 @@ public sealed partial class MainWindow
             cancel.IsEnabled = busy;
             refresh.IsEnabled = !busy;
             history.IsEnabled = !busy;
+            removeRun.IsEnabled = !busy && currentRun != null;
             planReason.Text = busy ? (planning ? "Waiting for the planning model. Cancel stops the request." : "A lab operation is active.")
                 : models.SelectedItem == null ? "Choose a planning model. Saved connections that answer text prompts are listed here."
                 : prompt.Text.Trim().Length == 0 ? "Describe the experiment objective." : "";
@@ -214,6 +219,8 @@ public sealed partial class MainWindow
 
         void Save()
         {
+            // A tool that reports from another thread is handed back to the window's thread rather than failing.
+            if (!DispatcherQueue.HasThreadAccess) { DispatcherQueue.TryEnqueue(Save); return; }
             if (currentRun != null) store.Save(currentRun);
             Show();
         }
@@ -239,6 +246,12 @@ public sealed partial class MainWindow
             finally { updating = false; }
             UpdateActions();
         }
+        removeRun.Click += (_, _) =>
+        {
+            if (gymOperation != null || currentRun == null) return;
+            try { store.Remove(currentRun.Id); currentRun = null; Refresh(); Show(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { notify(error.Message, InfoBarSeverity.Error); }
+        };
         void SafeRefresh()
         {
             try { Refresh(); }
@@ -263,7 +276,7 @@ public sealed partial class MainWindow
                 {
                     var bound = JsonSerializer.Deserialize<GymLabContext>(run.Context) ?? throw new InvalidDataException("This experiment has no saved model and dataset context, so it cannot be reopened here.");
                     if (bound.Agent == null) throw new InvalidDataException("This experiment has no AI Gym model binding.");
-                    services = new(Store.Root, bound, Secret);
+                    services = new(Store.Root, bound, Secret, () => hubToken, AutopilotShowLater);
                     currentRun = run;
                     Show();
                 }
@@ -286,7 +299,7 @@ public sealed partial class MainWindow
                 if (models.SelectedItem is not AiEndpointProfile profile) throw new ArgumentException("Choose a planning model first.");
                 var dataset = datasets.SelectedItem as GymDataset;
                 var bound = new GymLabContext(profile with { Secret = "" }, dataset?.Id, dataset?.SourceHash);
-                var selectedServices = new GymLabServices(Store.Root, bound, Secret);
+                var selectedServices = new GymLabServices(Store.Root, bound, Secret, () => hubToken, AutopilotShowLater);
                 var objective = prompt.Text;
                 var messages = selectedServices.Plan(objective);
                 var response = new StringBuilder();
@@ -314,17 +327,46 @@ public sealed partial class MainWindow
             var next = run.Steps.FirstOrDefault(s => s.State != LabState.Completed);
             if (next == null) return;
             approved.IsChecked = false;
+            bool refined = false;
             await GymRun(notify, async ct =>
             {
                 await executor.Engine.Execute(run, next, "ai-gym-local", true, Save, ct);
                 Show();
+                // A search or review decides what the next steps should act on, so the model rewrites them from the real result.
+                if (next.State == LabState.Completed && LabEngine.FeedsLaterSteps.Contains(next.Tool) && run.Steps.Any(s => s.State != LabState.Completed)
+                    && JsonSerializer.Deserialize<GymLabContext>(run.Context) is { } bound)
+                {
+                    using var client = new LocalAiClient();
+                    var key = Secret(bound.Agent);
+                    string? problem = null;
+                    // One retry with the reason. If the model still changes the plan's tools, the original steps stay for the user to judge.
+                    for (int attempt = 0; attempt < 2 && !refined; attempt++)
+                    {
+                        var messages = executor.Refine(run, problem);
+                        var response = new StringBuilder();
+                        int output = await client.FitOutput(bound.Agent, key, messages, PlanOutputTokens, ct);
+                        var answer = await client.StreamChat(bound.Agent, key, messages, output, x => response.Append(x), ct);
+                        if (answer.ObservedModel is { } observed && observed != bound.Agent.Model) throw new InvalidDataException("Planning model identity changed.");
+                        List<LabStep> proposed;
+                        try { proposed = executor.Engine.ParsePlan(response.ToString(), answer.FinishReason ?? ""); }
+                        catch (Exception error) when (error is JsonException or InvalidDataException or LabSetupException) { problem = "Your answer was not a valid plan: " + error.Message; continue; }
+                        problem = GymLabServices.RefineProblem(run, proposed);
+                        if (problem != null) continue;
+                        LabEngine.ReplaceRemaining(run, proposed);
+                        run.Emit(next.Id, "Progress", "The remaining steps were rewritten from this step's result. Review them before they run.");
+                        refined = true;
+                    }
+                    if (!refined) run.Emit(next.Id, "Progress", "The model could not fill in the remaining steps from this result, so they are unchanged. Check their arguments before approving.");
+                    Save();
+                    Show();
+                }
             });
             // The engine records a cancelled or failed step on the step itself instead of throwing, so say what happened
             // here; otherwise the notice above still reads "Plan proposed … Nothing has run".
             int number = run.Steps.IndexOf(next) + 1;
             switch (next.State)
             {
-                case LabState.Completed: notify($"Step {number} completed. Review its result below.", InfoBarSeverity.Success); break;
+                case LabState.Completed: notify(refined ? $"Step {number} completed. The model filled in the remaining steps from its result; review the next one below." : LabEngine.FeedsLaterSteps.Contains(next.Tool) && run.Steps.Any(s => s.State != LabState.Completed) ? $"Step {number} completed, but the model could not fill in the next steps from its result. Check their arguments before approving." : $"Step {number} completed. Review its result below.", InfoBarSeverity.Success); break;
                 case LabState.Cancelled: notify($"Step {number} was cancelled. Completed steps are kept; approve it again to retry.", InfoBarSeverity.Informational); break;
                 case LabState.Failed: notify($"Step {number} failed: {next.Error}", InfoBarSeverity.Error); break;
                 case LabState.SetupRequired: notify($"Step {number} needs setup: {next.Error}", InfoBarSeverity.Warning); break;

@@ -1,0 +1,152 @@
+{
+  "file": "pairs-zstd.parquet",
+  "format": "Parquet",
+  "encoding": "Parquet",
+  "delimiter": "",
+  "sha256": "C4136BA0764B22FC00132A6BB840F07034CC2ED22E91B140FE0532956C0AA55D",
+  "columns": [
+    "question",
+    "answer",
+    "ticket",
+    "score"
+  ],
+  "rows": 4,
+  "cells": [
+    [
+      "How do I reset?",
+      "Hold the button.",
+      "101",
+      "4.5"
+    ],
+    [
+      "",
+      "No question here",
+      "102",
+      ""
+    ],
+    [
+      "Where is my order?",
+      "It ships today.",
+      "",
+      "3"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "question",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 16
+    },
+    {
+      "Name": "answer",
+      "Kind": "text",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 16
+    },
+    {
+      "Name": "ticket",
+      "Kind": "number",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 3
+    },
+    {
+      "Name": "score",
+      "Kind": "number",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 1,
+      "MedianLength": 1
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "question",
+      "InputColumn": null,
+      "AssistantColumn": "answer",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "question looks like the prompt and answer like the reply.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "question",
+    "InputColumn": null,
+    "AssistantColumn": "answer",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 4,
+    "examples": 3,
+    "Removed": {
+      "A message is blank": 1
+    },
+    "contentHash": "0F12CBDCADBBC39751AB70B5644811F05BD1501F26BC31FE0E7903053F5F7AD0"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 3,
+    "HeldOutEntities": 1,
+    "Training": 2,
+    "HeldOut": 1,
+    "Bytes": 463,
+    "LongestCharacters": 36,
+    "examples": 3,
+    "contentHash": "0F12CBDCADBBC39751AB70B5644811F05BD1501F26BC31FE0E7903053F5F7AD0",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

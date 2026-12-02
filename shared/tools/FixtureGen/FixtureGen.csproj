@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Writes shared/fixtures from the Windows reference implementation. Run after any change to dataset or bundle code. -->
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-  <ItemGroup><Compile Include="../../../windows/src/AiGym/GymDatasets.cs" Link="GymDatasets.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../windows/src/AiGym/GymDatasets.cs" Link="GymDatasets.cs" /><Compile Include="../../../windows/src/AiGym/DatasetSources.cs" Link="DatasetSources.cs" /><Compile Include="../../../windows/src/AiGym/DatasetSources.Parquet.cs" Link="DatasetSources.Parquet.cs" /><PackageReference Include="ZstdSharp.Port" Version="0.8.8" /></ItemGroup>
 </Project>

@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 namespace AiGym;
 
 public enum LabState { Ready, Planning, AwaitingReview, Running, Paused, Completed, Failed, Cancelled, Interrupted, SetupRequired }
-public enum LabEffect { Read, ModelRequest }
+/// <summary>What a tool touches: Network reads from Hugging Face; SavesFiles downloads and writes a new dataset.</summary>
+public enum LabEffect { Read, ModelRequest, Network, SavesFiles }
 public sealed record LabTool(string Id, string Title, LabEffect Effect, string Arguments, string Description, bool SessionBound = true);
 public sealed record LabEvent(long Sequence, DateTimeOffset At, Guid? StepId, string Kind, string Message, int? Completed = null, int? Total = null);
 public sealed record LabResult(string Kind, string Summary, string Data = "{}", string Qualification = "", bool RequiresReview = false);
@@ -62,7 +63,11 @@ public sealed class LabEngine
         if (finishReason != "stop" || text.Length > 24000) throw new InvalidDataException("Incomplete plan. No tools were scheduled.");
         text = text.Trim();
         if (text.StartsWith("```json", StringComparison.OrdinalIgnoreCase) && text.EndsWith("```")) text = text[7..^3].Trim();
-        using var json = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 12 });
+        // Small local models often add comments or trailing commas to otherwise valid plans; both are harmless.
+        JsonDocument json;
+        try { json = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 12, CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
+        catch (JsonException error) { throw new InvalidDataException("The model's plan was not valid JSON, so nothing was scheduled. Propose the plan again. (" + error.Message + ")", error); }
+        using var owned = json;
         var root = json.RootElement;
         Exact(root, "steps");
         var steps = root.GetProperty("steps");
@@ -77,6 +82,23 @@ public sealed class LabEngine
             return new LabStep { Tool = id, Title = title, Arguments = args.GetRawText() };
         }).ToList();
     }
+    /// <summary>Tools whose results the following steps depend on, so the remaining steps are rewritten from them before they run.</summary>
+    public static readonly HashSet<string> FeedsLaterSteps = new(StringComparer.Ordinal) { "hub.search", "hub.review" };
+
+    /// <summary>
+    /// Replaces every step after the completed ones with <paramref name="replacement"/>. Only steps that have not started change,
+    /// so nothing that ran is rewritten, and every new step waits for review like any other.
+    /// </summary>
+    public static void ReplaceRemaining(LabRun run, IReadOnlyList<LabStep> replacement)
+    {
+        int done = run.Steps.TakeWhile(s => s.State == LabState.Completed).Count();
+        if (run.Steps.Skip(done).Any(s => s.State is not (LabState.Ready or LabState.AwaitingReview))) throw new InvalidOperationException("A later step has already started.");
+        if (replacement.Count is < 1 || done + replacement.Count > 16) throw new InvalidDataException("A plan needs 1–16 supported steps.");
+        run.Steps.RemoveRange(done, run.Steps.Count - done);
+        run.Steps.AddRange(replacement);
+        run.State = LabState.AwaitingReview;
+    }
+
     public static void Exact(JsonElement obj, params string[] names)
     {
         if (obj.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Expected an object.");
@@ -110,7 +132,7 @@ public sealed class LabEngine
         }
         catch (LabSetupException e) { step.Error = e.Message; run.State = step.State = LabState.SetupRequired; run.Emit(step.Id, "SetupRequired", e.Message); }
         catch (OperationCanceledException) { run.State = step.State = LabState.Cancelled; step.Error = "Cancelled. Completed steps and domain checkpoints are retained. Review before retrying."; run.Emit(step.Id, "Cancelled", step.Error); }
-        catch (Exception e) { run.State = step.State = LabState.Failed; step.Error = e is System.Net.Http.HttpRequestException ? "Local endpoint request failed. Check the model connection." : e.Message; run.Emit(step.Id, "Failed", step.Error.Length > 4000 ? step.Error[..4000] : step.Error); }
+        catch (Exception e) { run.State = step.State = LabState.Failed; step.Error = e is System.Net.Http.HttpRequestException ? "Local endpoint request failed. Check the model connection." : string.IsNullOrWhiteSpace(e.Message) ? e.GetType().Name + " with no message." : e.Message; run.Emit(step.Id, "Failed", step.Error.Length > 4000 ? step.Error[..4000] : step.Error); }
         finally { step.Finished = DateTimeOffset.UtcNow; changed(); }
     }
 }
@@ -127,11 +149,18 @@ public sealed class LabStore
         var path = Path.Combine(directory, run.Id + ".json");
         var fingerprint=File.Exists(path)?Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))):null;
         if(fingerprint!=run.CheckpointFingerprint)throw new IOException("Lab checkpoint changed in another process. Reload before saving; newer work was preserved.");
-        if (!File.Exists(path) && Directory.GetFiles(directory, "*.json").Length >= 20) throw new IOException("Agent Labs keeps 20 runs. Archive an old run file before creating another.");
+        if (!File.Exists(path) && Directory.GetFiles(directory, "*.json").Length >= 20) throw new IOException("Twenty experiments are saved. Remove one before planning another.");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(run, Options);
         if (bytes.Length > 4 * 1024 * 1024) throw new IOException("Lab checkpoint exceeds 4 MiB. Existing file was preserved.");
         var temp = path + "." + Guid.NewGuid() + ".tmp";
         try { File.WriteAllBytes(temp, bytes); File.Move(temp, path, true);run.CheckpointFingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)); } finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+    /// <summary>Deletes one saved experiment, as macOS and Linux do. Domain files its steps saved (datasets, runs) stay.</summary>
+    public void Remove(Guid id)
+    {
+        if (!Directory.Exists(directory)) return;
+        using var gate=new FileStream(Path.Combine(directory,"writer.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        File.Delete(Path.Combine(directory, id + ".json"));
     }
     public IReadOnlyList<LabRun> Load()
     {

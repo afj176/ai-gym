@@ -1,0 +1,4 @@
+{"messages":[{"role":"user","content":"Light is red"},{"role":"assistant","content":"Restart it and wait two minutes.","weight":1}]}
+{"messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"No signal"},{"role":"assistant","content":"Check the cable."}]}
+{"messages":[{"role":"user","content":"Slow in the evening"},{"role":"assistant","content":"Try the 5 GHz band."}]}
+{"messages":[{"role":"user","content":"How do I reset it?"},{"role":"assistant","content":"Hold the button for ten seconds."}]}

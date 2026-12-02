@@ -15,11 +15,12 @@ from typing import Any
 
 from . import netjson, store
 
-MAX_SOURCE_BYTES = 16 * 1024 * 1024
-MAX_SAVED_BYTES = 32 * 1024 * 1024
-MAX_EXAMPLES = 10_000
+MAX_SOURCE_BYTES = 128 * 1024 * 1024
+MAX_SAVED_BYTES = 256 * 1024 * 1024
+MAX_EXAMPLES = 50_000
 ROLES = ("system", "user", "assistant")
 SPLIT_POLICY = "Exact entity SHA-256 order; first ceil(20%) held out. Semantic duplicates require review."
+OWN_SPLIT_POLICY = "The entities of a held-out file the user supplied. Semantic duplicates require review."
 
 # char.IsWhiteSpace: Unicode White_Space (Python's isspace also counts U+001C..U+001F, which .NET does not).
 _WHITESPACE = {chr(c) for c in (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, *range(0x2000, 0x200B))}
@@ -37,15 +38,28 @@ class DatasetError(ValueError):
 class Message:
     role: str
     content: str
+    # Optional, assistant messages only: 0 keeps the reply as context without learning from it.
+    weight: int | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        value: dict[str, Any] = {"role": self.role, "content": self.content}
+        if self.weight is not None:
+            value["weight"] = self.weight
+        return value
 
 
 @dataclass(frozen=True)
 class Example:
     entity: str
     messages: tuple[Message, ...]
+    # Optional: "generated" marks a row a model wrote.
+    origin: str | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return {"entity": self.entity, "messages": [{"role": m.role, "content": m.content} for m in self.messages]}
+        value: dict[str, Any] = {"entity": self.entity, "messages": [m.to_json() for m in self.messages]}
+        if self.origin is not None:
+            value["origin"] = self.origin
+        return value
 
 
 @dataclass
@@ -56,6 +70,8 @@ class Dataset:
     source_hash: str
     examples: tuple[Example, ...]
     content_hash: str = ""
+    # Optional: the entities a held-out file of the user's own supplied. When present it replaces the 80/20 split; absent, it is not written.
+    held_out: list[str] | None = None
     file: Path | None = field(default=None, compare=False)
     imported_text: str | None = field(default=None, compare=False)
 
@@ -71,6 +87,7 @@ class Dataset:
             "SourceHash": self.source_hash,
             "Examples": [x.to_json() for x in self.examples],
             "ContentHash": self.content_hash,
+            **({"HeldOut": list(self.held_out)} if self.held_out is not None else {}),
         }
 
 
@@ -103,6 +120,15 @@ def _string(value: Any) -> str | None:
     raise TypeError("expected a string")
 
 
+def _int32(value: Any) -> int | None:
+    """A nullable Int32 as System.Text.Json reads it: an integer literal in range; 1.0 or true is a JSON error."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not -2**31 <= value < 2**31:
+        raise TypeError("expected an integer")
+    return value
+
+
 def _parse_row(line: str) -> Example | None:
     """JsonSerializer.Deserialize<GymExample>: exact property names, wrong types are a JSON error."""
     value = netjson.loads(line)
@@ -123,8 +149,8 @@ def _parse_row(line: str) -> Example | None:
                 continue
             if not isinstance(item, dict):
                 raise TypeError("each message must be an object")
-            messages.append(Message(_string(item.get("role")), _string(item.get("content"))))  # type: ignore[arg-type]
-    return Example(entity, tuple(messages) if messages is not None else None)  # type: ignore[arg-type]
+            messages.append(Message(_string(item.get("role")), _string(item.get("content")), _int32(item.get("weight"))))  # type: ignore[arg-type]
+    return Example(entity, tuple(messages) if messages is not None else None, _string(value.get("origin")))  # type: ignore[arg-type]
 
 
 def _valid(row: Example) -> bool:
@@ -135,13 +161,17 @@ def _valid(row: Example) -> bool:
         return False
     if m[-1].role != "assistant" or not any(x.role == "user" for x in m):
         return False
-    return all(x.role in ROLES and not is_blank(x.content) and netjson.utf16_length(x.content) <= 32000 for x in m)
+    if not all(x.role in ROLES and not is_blank(x.content) and netjson.utf16_length(x.content) <= 32000 for x in m):
+        return False
+    if any(x.weight not in (None, 0, 1) or (x.weight is not None and x.role != "assistant") for x in m):
+        return False
+    return any(x.role == "assistant" and x.weight != 0 for x in m) and row.origin in (None, "generated")
 
 
 def import_jsonl(path: Path) -> Dataset:
     path = Path(path)
     if path.stat().st_size > MAX_SOURCE_BYTES:
-        raise DatasetError("Dataset exceeds 16 MiB.")
+        raise DatasetError("Dataset exceeds 128 MiB.")
     # File.ReadAllText: a UTF-8 byte order mark is dropped and invalid bytes become U+FFFD.
     text = path.read_bytes().decode("utf-8-sig", errors="replace")
     examples: list[Example] = []
@@ -149,7 +179,7 @@ def import_jsonl(path: Path) -> Dataset:
         if is_blank(line):
             continue
         if len(examples) >= MAX_EXAMPLES:
-            raise DatasetError("Use at most 10,000 examples.")
+            raise DatasetError("Use at most 50,000 examples.")
         try:
             row = _parse_row(line)
         except (ValueError, TypeError) as error:
@@ -161,7 +191,7 @@ def import_jsonl(path: Path) -> Dataset:
         if not _valid(row):
             raise DatasetError(
                 f"Invalid example at row {len(examples) + 1}. Each needs an entity and bounded "
-                "user/assistant messages, ending with assistant.")
+                "user/assistant messages, ending with assistant, with at least one assistant reply to learn from.")
         examples.append(row)
     if len(examples) < 2 or len({x.entity for x in examples}) < 2:
         raise DatasetError("Use at least two examples from distinct entities.")
@@ -179,6 +209,12 @@ def validate(dataset: Dataset) -> None:
     )
     if not ok:
         raise DatasetError("Saved dataset content changed or is invalid. Re-import the reviewed source.")
+    held = dataset.held_out
+    if held is not None:
+        entities = {x.entity for x in dataset.examples}
+        if (not isinstance(held, (list, tuple)) or not held or any(not isinstance(x, str) or x not in entities for x in held)
+                or len(set(held)) != len(held) or len(held) >= len(entities)):
+            raise DatasetError("The saved dataset's held-out list does not match its conversations. Re-import the reviewed source.")
 
 
 def save(root: Path, dataset: Dataset) -> Path:
@@ -192,10 +228,12 @@ def save(root: Path, dataset: Dataset) -> Path:
 def from_json(value: dict[str, Any]) -> Dataset:
     examples = []
     for row in value.get("Examples") or []:
-        messages = tuple(Message(m.get("role"), m.get("content")) for m in (row.get("messages") or []))
-        examples.append(Example(row.get("entity"), messages))
+        messages = tuple(Message(m.get("role"), m.get("content"), m.get("weight")) for m in (row.get("messages") or []))
+        examples.append(Example(row.get("entity"), messages, row.get("origin")))
+    held = value.get("HeldOut")
     return Dataset(str(value.get("Id", "")).lower(), value.get("Name"), parse_time(value["Imported"]),
-                   value.get("SourceHash"), tuple(examples), value.get("ContentHash", ""), imported_text=value["Imported"])
+                   value.get("SourceHash"), tuple(examples), value.get("ContentHash", ""), held_out=list(held) if isinstance(held, list) else held,
+                   imported_text=value["Imported"])
 
 
 @dataclass(frozen=True)
@@ -214,7 +252,7 @@ def load(root: Path) -> tuple[list[Dataset], list[Skipped]]:
     for file in sorted(folder.glob("*.json")):
         try:
             if file.stat().st_size > MAX_SAVED_BYTES:
-                raise DatasetError("Saved dataset exceeds its 32 MiB size bound.")
+                raise DatasetError("Saved dataset exceeds its 256 MiB size bound.")
             value = netjson.loads(file.read_text(encoding="utf-8-sig"))
             if not isinstance(value, dict):
                 raise DatasetError("The file holds no dataset.")
@@ -228,6 +266,10 @@ def load(root: Path) -> tuple[list[Dataset], list[Skipped]]:
 
 
 def held_out(dataset: Dataset) -> set[str]:
+    """The dataset's own held-out list when it has one; otherwise the first ceil(20%) of entities in SHA-256 order."""
+    own = getattr(dataset, "held_out", None)
+    if own is not None:
+        return set(own)
     entities = sorted({x.entity for x in dataset.examples}, key=store.sha256_hex)
     return set(entities[: max(1, math.ceil(len(entities) * 0.2))])
 
@@ -259,7 +301,7 @@ def export(dataset: Dataset, destination: Path) -> Path:
             "Name": dataset.name,
             "SourceHash": dataset.source_hash,
             "CreatedUtc": format_time(datetime.now(timezone.utc)),
-            "SplitPolicy": SPLIT_POLICY,
+            "SplitPolicy": SPLIT_POLICY if dataset.held_out is None else OWN_SPLIT_POLICY,
             "Examples": [{"EntityHash": store.sha256_hex(x.entity), "Split": "evaluation" if x.entity in held else "train"} for x in dataset.examples],
             "Files": {"TrainSha256": store.sha256_hex(train), "EvaluationSha256": store.sha256_hex(evaluation)},
         })

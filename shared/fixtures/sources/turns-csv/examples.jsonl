@@ -1,0 +1,3 @@
+{"entity":"Home Fiber","messages":[{"role":"system","content":"Be kind."},{"role":"user","content":"Hi, my router keeps dropping"},{"role":"assistant","content":"Sorry! Which lights are on?\r\nPlease check \u0022WAN\u0022."},{"role":"user","content":"Power and WAN\nThe internet light blinks orange"},{"role":"assistant","content":"The line lost sync"}]}
+{"entity":"Mesh","messages":[{"role":"system","content":"Be kind."},{"role":"user","content":"How do I reset the mesh?"},{"role":"assistant","content":"Hold the button for ten seconds"}]}
+{"entity":"Home Fiber","messages":[{"role":"system","content":"Be kind."},{"role":"user","content":"Is fibre in my street? Reach [EMAIL] or [PHONE]"},{"role":"assistant","content":"Yes it is"}]}

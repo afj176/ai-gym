@@ -1,0 +1,3 @@
+{"entity":"cust1","messages":[{"role":"user","content":"My phone will not charge"},{"role":"assistant","content":"Sorry! Which model is it?"},{"role":"user","content":"The X200"},{"role":"assistant","content":"Try a different cable first"}]}
+{"entity":"cust2","messages":[{"role":"user","content":"Where is my order?"},{"role":"assistant","content":"It ships tomorrow"}]}
+{"entity":"cust2","messages":[{"role":"user","content":"Where is my order?"},{"role":"assistant","content":"Here is the tracking link"}]}

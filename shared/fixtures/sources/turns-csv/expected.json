@@ -1,0 +1,187 @@
+{
+  "file": "tickets.csv",
+  "format": "CSV",
+  "encoding": "UTF-8",
+  "delimiter": "Comma",
+  "sha256": "B0672B8572963E79E65AEA21BB101BEE20ED6995701F1E3D06E47E5098070392",
+  "columns": [
+    "ticket_id",
+    "sent_at",
+    "speaker",
+    "text",
+    "product",
+    "csat"
+  ],
+  "rows": 13,
+  "cells": [
+    [
+      "T-1",
+      "2025-07-01 09:14:02",
+      "customer",
+      "Hi, my router keeps dropping",
+      "Home Fiber",
+      ""
+    ],
+    [
+      "T-1",
+      "2025-07-01 09:16:40",
+      "agent",
+      "Sorry! Which lights are on?\r\nPlease check \u0022WAN\u0022.",
+      "Home Fiber",
+      ""
+    ],
+    [
+      "T-1",
+      "2025-07-01 09:19:05",
+      "customer",
+      "Power and WAN",
+      "Home Fiber",
+      ""
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "ticket_id",
+      "Kind": "text",
+      "Distinct": 5,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 3
+    },
+    {
+      "Name": "sent_at",
+      "Kind": "text",
+      "Distinct": 13,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 19
+    },
+    {
+      "Name": "speaker",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 8
+    },
+    {
+      "Name": "text",
+      "Kind": "text",
+      "Distinct": 13,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 24
+    },
+    {
+      "Name": "product",
+      "Kind": "text",
+      "Distinct": 3,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 10
+    },
+    {
+      "Name": "csat",
+      "Kind": "number",
+      "Distinct": 4,
+      "DistinctCapped": false,
+      "Empty": 9,
+      "MedianLength": 1
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "TurnPerRow",
+      "MessagesColumn": null,
+      "UserColumn": null,
+      "InputColumn": null,
+      "AssistantColumn": null,
+      "SystemColumn": null,
+      "ConversationColumn": "ticket_id",
+      "OrderColumn": "sent_at",
+      "SpeakerColumn": "speaker",
+      "TextColumn": "text",
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {
+        "customer": "user",
+        "agent": "assistant"
+      },
+      "EntityColumn": "product",
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "ticket_id repeats and speaker says who is talking, so each row looks like one turn of a conversation.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "TurnPerRow",
+    "MessagesColumn": null,
+    "UserColumn": null,
+    "InputColumn": null,
+    "AssistantColumn": null,
+    "SystemColumn": null,
+    "ConversationColumn": "ticket_id",
+    "OrderColumn": "sent_at",
+    "SpeakerColumn": "speaker",
+    "TextColumn": "text",
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {
+      "customer": "user",
+      "agent": "assistant"
+    },
+    "EntityColumn": "product",
+    "SystemPrompt": "Be kind.",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": {
+      "Column": "csat",
+      "Op": "\u003C=",
+      "Value": "2"
+    }
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": true
+  },
+  "conversion": {
+    "conversations": 5,
+    "examples": 3,
+    "Removed": {
+      "No assistant reply": 1,
+      "No reply to learn from": 1
+    },
+    "contentHash": "718DB2537E5F684979B73A95DEFEBE4A464CE55E105B1C70548D4577560FA74D"
+  },
+  "check": {
+    "Converted": 3,
+    "Duplicates": 0,
+    "Passed": 3,
+    "Leaks": 0,
+    "Emails": 1,
+    "Phones": 1,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 1,
+    "HeldOut": 2,
+    "Bytes": 738,
+    "LongestCharacters": 148,
+    "examples": 3,
+    "contentHash": "CFCABA9646198C1B631D6A31F72B859238E95FF43946F84E8D8BF6C52A057AE0",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}

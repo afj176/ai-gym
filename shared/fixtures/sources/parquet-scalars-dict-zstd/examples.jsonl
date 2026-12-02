@@ -1,0 +1,2 @@
+{"entity":"scalars-dict-zstd.parquet \u00B7 row 3","messages":[{"role":"user","content":"tab\tnew\nline\rcr \u0001\u001F\u007F"},{"role":"assistant","content":"caf\u00E9 \uD83D\uDE42 \u2028 \u65E5\u672C"}]}
+{"entity":"scalars-dict-zstd.parquet \u00B7 row 4","messages":[{"role":"user","content":"caf\u00E9 \uD83D\uDE42 \u2028 \u65E5\u672C"},{"role":"assistant","content":"tab\tnew\nline\rcr \u0001\u001F\u007F"}]}

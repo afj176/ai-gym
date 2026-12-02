@@ -1,0 +1,133 @@
+{
+  "file": "latin.csv",
+  "format": "CSV",
+  "encoding": "Latin-1",
+  "delimiter": "Semicolon",
+  "sha256": "9E8532505C9610C438735941ADE372353726B1A1331E124DE193B69965A07035",
+  "columns": [
+    "prompt",
+    "response",
+    "lang"
+  ],
+  "rows": 2,
+  "cells": [
+    [
+      "caf\u00E9?",
+      "oui",
+      "fr"
+    ],
+    [
+      "na\u00EFve?",
+      "yes",
+      "en"
+    ]
+  ],
+  "issueCount": 0,
+  "issues": [],
+  "profile": [
+    {
+      "Name": "prompt",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 6
+    },
+    {
+      "Name": "response",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 3
+    },
+    {
+      "Name": "lang",
+      "Kind": "text",
+      "Distinct": 2,
+      "DistinctCapped": false,
+      "Empty": 0,
+      "MedianLength": 2
+    }
+  ],
+  "detected": {
+    "mapping": {
+      "Shape": "PromptResponse",
+      "MessagesColumn": null,
+      "UserColumn": "prompt",
+      "InputColumn": null,
+      "AssistantColumn": "response",
+      "SystemColumn": null,
+      "ConversationColumn": null,
+      "OrderColumn": null,
+      "SpeakerColumn": null,
+      "TextColumn": null,
+      "IdColumn": null,
+      "ParentColumn": null,
+      "Roles": {},
+      "EntityColumn": null,
+      "SystemPrompt": "",
+      "JoinTurns": true,
+      "TrimTrailing": true,
+      "SplitLong": true,
+      "Exclude": null,
+      "ContextOnly": null
+    },
+    "why": "prompt looks like the prompt and response like the reply.",
+    "confident": true
+  },
+  "mapping": {
+    "Shape": "PromptResponse",
+    "MessagesColumn": null,
+    "UserColumn": "prompt",
+    "InputColumn": null,
+    "AssistantColumn": "response",
+    "SystemColumn": null,
+    "ConversationColumn": null,
+    "OrderColumn": null,
+    "SpeakerColumn": null,
+    "TextColumn": null,
+    "IdColumn": null,
+    "ParentColumn": null,
+    "Roles": {},
+    "EntityColumn": null,
+    "SystemPrompt": "",
+    "JoinTurns": true,
+    "TrimTrailing": true,
+    "SplitLong": true,
+    "Exclude": null,
+    "ContextOnly": null
+  },
+  "options": {
+    "Keep": 10000,
+    "Seed": "42",
+    "MaskPersonal": false
+  },
+  "conversion": {
+    "conversations": 2,
+    "examples": 2,
+    "Removed": {},
+    "contentHash": "A8B8638C4E8C4F264652E7CEF4E813921E8A46452603EB07AE17B1A6535B982F"
+  },
+  "check": {
+    "Converted": 2,
+    "Duplicates": 0,
+    "Passed": 2,
+    "Leaks": 0,
+    "Emails": 0,
+    "Phones": 0,
+    "Entities": 2,
+    "HeldOutEntities": 1,
+    "Training": 1,
+    "HeldOut": 1,
+    "Bytes": 251,
+    "LongestCharacters": 9,
+    "examples": 2,
+    "contentHash": "A8B8638C4E8C4F264652E7CEF4E813921E8A46452603EB07AE17B1A6535B982F",
+    "blocker": null,
+    "OwnHeldOut": null,
+    "SameEntity": 0,
+    "SizeLeftOut": 0
+  },
+  "heldOutFile": null
+}
