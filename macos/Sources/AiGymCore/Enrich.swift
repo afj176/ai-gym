@@ -88,14 +88,10 @@ public enum Enrich {
     /// The conversations to rewrite, as indexes into the dataset: training side only, never generated rows,
     /// ordered by a hash of the seed so the same choice is made every time.
     public static func seeds(_ data: Dataset, _ options: EnrichOptions) -> [Int] {
-        let held = Datasets.heldOut(data)
-        let chosen = data.examples.indices.filter { i in
-            let e = data.examples[i]
-            return !held.contains(e.entity) && e.origin != "generated" && userTurn(e) != nil
-        }
-        let keyed = chosen.map { ($0, SHA256.hex(options.seed + "\n" + SHA256.hex(NetJSON.write(data.examples[$0].messagesJSON)))) }
+        let chosen = Datasets.split(data).training.map(Int.init).filter { data.examples[$0].origin != "generated" && userTurn(data.examples[$0]) != nil }
+        let keyed = chosen.map { ($0, Digest(text: options.seed + "\n" + SHA256.hex(NetJSON.write(data.examples[$0].messagesJSON)))) }
         // OrderBy is stable; equal keys keep dataset order.
-        let ordered = keyed.enumerated().sorted { a, b in a.element.1 == b.element.1 ? a.offset < b.offset : Ordinal.less(a.element.1, b.element.1) }.map(\.element.0)
+        let ordered = stableSorted(keyed) { $0.1 < $1.1 }.map { $0.0 }
         return Array(ordered.prefix(max(1, min(options.conversations, maxConversations))))
     }
 
@@ -192,7 +188,7 @@ public enum Enrich {
         }
         if added.isEmpty { throw DatasetError("No rewrites are marked to keep.") }
         let rows = data.examples + added
-        if rows.count > Datasets.maxExamples { throw DatasetError("The result would hold more than 50,000 conversations. Keep fewer rewrites.") }
+        if rows.count > Datasets.maxExamples { throw DatasetError("The result would hold more than 1,000,000 conversations. Keep fewer rewrites.") }
         let name = Store.trim(name)
         if name.utf16.isEmpty || name.utf16.count > 120 || DatasetSources.invalidName(name) {
             throw DatasetError("Give the dataset a name of up to 120 characters without \\ / : * ? \" < > |.")
@@ -313,18 +309,26 @@ public struct EnrichSession {
     public private(set) var training = 1
     var run = 0
     var current: Cancellation?
+    /// The conversations that can be rewritten, in order. Worked out once; a smaller choice is its start.
+    private var order: [Int] = []
+    private var saveRun = 0
+    public var saving: Bool { saveRun != 0 }
 
     public init() {}
 
-    /// Opens the screen on a dataset with the saved connections that can chat.
-    public mutating func open(_ data: Dataset, connections: [Connection]) {
+    /// `seeds` for every conversation, which is slow on a large dataset.
+    public static func order(_ data: Dataset) -> [Int] { Enrich.seeds(data, EnrichOptions(conversations: Enrich.maxConversations)) }
+
+    /// Opens the screen on a dataset with the saved connections that can chat. `order` can be worked out beforehand.
+    public mutating func open(_ data: Dataset, connections: [Connection], order ready: [Int]? = nil) {
         stop()
         self = EnrichSession()
         dataset = data
         name = data.name + " + rewrites"
         models = Connections.chatChoices(connections)
         model = models.first?.id ?? ""
-        training = max(1, Enrich.seeds(data, EnrichOptions(conversations: Enrich.maxConversations)).count)
+        order = ready ?? Self.order(data)
+        training = max(1, order.count)
         conversations = min(500, training)
     }
 
@@ -344,12 +348,12 @@ public struct EnrichSession {
     public var canTrial: Bool { dataset != nil && connection != nil && !running && items.isEmpty }
     public var canRunRest: Bool { dataset != nil && connection != nil && !running && !items.isEmpty && next < seeds.count }
     public var kept: Int { items.filter(\.keep).count }
-    public var canSave: Bool { !running && kept > 0 }
+    public var canSave: Bool { !running && !saving && kept > 0 }
 
     public var plan: String {
-        guard let data = dataset, !running else { return "" }
+        guard dataset != nil, !running else { return "" }
         let o = options
-        let planned = Enrich.seeds(data, o).count
+        let planned = min(order.count, o.conversations)
         return "\(AddDatasetSession.n(planned)) training conversation\(planned == 1 ? "" : "s") × \(o.perConversation) = up to \(AddDatasetSession.n(planned * o.perConversation)) new, "
             + "in about \(AddDatasetSession.n(planned * (o.grade ? 1 + o.perConversation : 1))) model calls. Nothing leaves this computer."
             + (items.isEmpty ? "" : " Start over to change these settings.")
@@ -358,6 +362,7 @@ public struct EnrichSession {
     public var saveReason: String {
         if let saveError { return saveError }
         if running { return "" }
+        if saving { return "Saving…" }
         if items.isEmpty { return "Run a trial first." }
         if kept == 0 { return "No rewrites are marked to keep." }
         return "\(AddDatasetSession.n(kept)) new conversation\(kept == 1 ? "" : "s") will be added to \(AddDatasetSession.n(dataset?.examples.count ?? 0))."
@@ -388,10 +393,10 @@ public struct EnrichSession {
     /// "Try 20 first" (the first call) or "Run the rest". `ask` defaults to the chosen connection.
     public mutating func start(_ howMany: Int, ask: AskModel? = nil) -> Job? {
         guard let data = dataset, let connection, !running else { return nil }
-        if items.isEmpty { seeds = Enrich.seeds(data, options); next = 0 }
+        if items.isEmpty { seeds = Array(order.prefix(options.conversations)); next = 0 }
         let batch = Array(seeds.dropFirst(next).prefix(howMany))
         if batch.isEmpty { return nil }
-        run += 1
+        run = RunNumber.next()
         let cancellation = Cancellation()
         current = cancellation
         running = true
@@ -441,17 +446,44 @@ public struct EnrichSession {
         items = []; seeds = []; next = 0; status = ""; saveError = nil; done = 0; batchSize = 0
     }
 
-    /// Saves the original rows and the kept rewrites as a new dataset. A failure is kept as the reason shown beside Save.
-    public mutating func save(root: URL = Store.root) -> Dataset? {
+    public struct SaveJob: Sendable {
+        public let run: Int
+        let root: URL, data: Dataset, items: [EnrichItem], name: String, options: EnrichOptions, model: String
+        public func perform() -> Result<Dataset, Error> {
+            Result { () throws -> Dataset in
+                let enriched = try Enrich.build(data, items: items, name: name)
+                try Enrich.save(root: root, original: data, enriched: enriched, options: options, model: model, items: items)
+                _ = Datasets.split(enriched)
+                return enriched
+            }
+        }
+    }
+
+    /// Hands out the save of the original rows and the kept rewrites as a new dataset.
+    public mutating func startSave(root: URL = Store.root) -> SaveJob? {
         guard let data = dataset, let connection, canSave else { return nil }
-        do {
-            let enriched = try Enrich.build(data, items: items, name: name)
-            try Enrich.save(root: root, original: data, enriched: enriched, options: options, model: connection.model, items: items)
-            self = EnrichSession()
-            return enriched
-        } catch {
-            saveError = AddDatasetSession.describe(error)
+        saveError = nil
+        saveRun = RunNumber.next()
+        return SaveJob(run: saveRun, root: root, data: data, items: items, name: name, options: options, model: connection.model)
+    }
+
+    /// The saved dataset. A failure is kept as the reason shown beside Save.
+    public mutating func finish(_ job: SaveJob, _ result: Result<Dataset, Error>) -> Dataset? {
+        let current = job.run == saveRun
+        if current { saveRun = 0 }
+        switch result {
+        case let .success(dataset):
+            if current { self = EnrichSession() }
+            return dataset
+        case let .failure(error):
+            if current { saveError = AddDatasetSession.describe(error) }
             return nil
         }
+    }
+
+    /// Saves in one step, for work that is already off the main thread.
+    public mutating func save(root: URL = Store.root) -> Dataset? {
+        guard let job = startSave(root: root) else { return nil }
+        return finish(job, job.perform())
     }
 }

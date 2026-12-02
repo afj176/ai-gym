@@ -61,7 +61,7 @@ enum SourceChecks {
                               ("contentHash", .string(Datasets.contentHash(ownExamples)))]), own, "\(name): the held-out file reads and converts as Windows does")
                 heldOut = ownExamples
             }
-            let report = DatasetSources.check(conversion.examples, heldOutFile: heldOut, options)
+            let report = try DatasetSources.check(conversion.examples, heldOutFile: heldOut, options)
             var reported: [(String, JSON)] = [
                 ("Converted", .int(report.converted)), ("Duplicates", .int(report.duplicates)), ("Passed", .int(report.passed)), ("Leaks", .int(report.leaks)),
                 ("Emails", .int(report.emails)), ("Phones", .int(report.phones)), ("Entities", .int(report.entities)), ("HeldOutEntities", .int(report.heldOutEntities)),
@@ -114,7 +114,7 @@ enum SourceChecks {
         let faq = try DatasetSources.read(pairsFolder.appendingPathComponent("faq.jsonl"))
         let faqMap = DatasetSources.detect(faq, DatasetSources.profile(faq)).mapping
         let faqRows = try DatasetSources.convert(faq, faqMap)
-        let report = DatasetSources.check(faqRows.examples, CheckOptions())
+        let report = try DatasetSources.check(faqRows.examples, CheckOptions())
         let home = scratch.appendingPathComponent("home")
         let saved = try DatasetSources.save(root: home, name: " faq mix ", sources: [(faq, faqMap, faqRows)], options: CheckOptions(), report: report)
         let loaded = Datasets.load(root: home).datasets
@@ -124,7 +124,7 @@ enum SourceChecks {
               && source?["Files"]?.array?.first?["Removed"] == faqRows.removedJSON && source?["Check"]?["Saved"]?.int == report.examples.count,
               "saving writes a loadable dataset and a source record with file hashes and mappings")
         rejects("a name that cannot be a file name is refused") { _ = try DatasetSources.save(root: home, name: "bad:name", sources: [(faq, faqMap, faqRows)], options: CheckOptions(), report: report) }
-        let one = DatasetSources.check([Example(entity: "a", messages: [Message(role: "user", content: "Q"), Message(role: "assistant", content: "A")]),
+        let one = try DatasetSources.check([Example(entity: "a", messages: [Message(role: "user", content: "Q"), Message(role: "assistant", content: "A")]),
                                         Example(entity: "a", messages: [Message(role: "user", content: "Q2"), Message(role: "assistant", content: "A2")])], CheckOptions())
         check(DatasetSources.blocker(one)?.contains("entity") == true, "a result with one entity explains why it cannot be saved")
     }

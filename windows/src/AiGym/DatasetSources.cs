@@ -107,7 +107,10 @@ public static partial class DatasetSources
 {
     public const long MaxFileBytes = 4096L * 1024 * 1024;
     /// <summary>Text files larger than this are read from their start only, and no file gives more than <see cref="MaxRows"/> rows.</summary>
-    public const int MaxTextBytes = 96 * 1024 * 1024, MaxRows = 200000;
+    public const int MaxTextBytes = 1 << 30, MaxRows = 1000000, MaxDocumentBytes = 96 * 1024 * 1024;
+    /// <summary>The limits in force. The checks lower them so that cutting short can be tested with small files.</summary>
+    public static int TextLimit { get; set; } = MaxTextBytes;
+    public static int RowLimit { get; set; } = MaxRows;
     public const int DefaultKeep = 10000, MaxIssues = 50, ProfileRows = 10000, DistinctCap = 1000;
     public static readonly string[] Extensions = [".jsonl", ".ndjson", ".json", ".csv", ".tsv", ".parquet"];
 
@@ -122,105 +125,157 @@ public static partial class DatasetSources
         string extension = info.Extension.ToLowerInvariant();
         if (!Extensions.Contains(extension)) throw new InvalidDataException($"{info.Name} is not a JSONL, JSON, CSV, TSV or Parquet file.");
         if (extension == ".parquet") return ReadParquet(path, info.Length, ct);
-        if (extension == ".json" && info.Length > MaxTextBytes) throw new InvalidDataException($"{info.Name} is a single JSON document larger than 96 MiB. Save it as JSONL, one row per line, so it can be read from the start.");
-        var (text, encoding, sha, cut) = Load(path);
+        if (extension == ".json" && info.Length > MaxDocumentBytes) throw new InvalidDataException($"{info.Name} is a single JSON document larger than 96 MiB. Save it as JSONL, one row per line, so it can be read from the start.");
+        var text = Load(path, ct);
         return extension switch
         {
-            ".jsonl" or ".ndjson" => ReadLines(path, text, encoding, sha, info.Length, cut, ct),
-            ".json" => ReadArray(path, text, encoding, sha, info.Length, ct),
-            _ => ReadDelimited(path, text, encoding, sha, info.Length, extension == ".tsv" ? '\t' : null, true, cut, ct),
+            ".jsonl" or ".ndjson" => ReadLines(path, text, ct),
+            ".json" => ReadArray(path, text, ct),
+            _ => ReadDelimited(path, text, extension == ".tsv" ? '\t' : null, true, ct),
         };
     }
 
-    /// <summary>The file's text and the hash of the whole file. A file over 96 MiB is read from its start up to the last complete line.</summary>
-    static (string Text, string Encoding, string Sha256, bool Cut) Load(string path)
+    /// <summary>What a pass over the file found. <see cref="Open"/> streams its text, so the file is never held whole.</summary>
+    sealed record SourceText(string Path, string Label, string Sha256, long Bytes, Encoding Encoding, long Start, long End, bool Cut)
     {
-        using var stream = File.OpenRead(path);
-        string sha = System.Convert.ToHexString(SHA256.HashData(stream));
-        stream.Position = 0;
-        bool cut = stream.Length > MaxTextBytes;
-        byte[] bytes = new byte[(int)Math.Min(stream.Length, MaxTextBytes)];
-        stream.ReadExactly(bytes);
+        public StreamReader Open() => new(new Slice(Path, Start, End), Encoding, false, 1 << 16);
+    }
+
+    /// <summary>The bytes of a file from one offset to another.</summary>
+    sealed class Slice(string path, long start, long end) : Stream
+    {
+        readonly FileStream file = From(path, start);
+        static FileStream From(string path, long start) { var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan); file.Position = start; return file; }
+        public override int Read(byte[] buffer, int offset, int count) => file.Read(buffer, offset, (int)Math.Max(0, Math.Min(count, end - file.Position)));
+        public override int Read(Span<byte> buffer) => file.Read(buffer[..(int)Math.Max(0, Math.Min(buffer.Length, end - file.Position))]);
+        protected override void Dispose(bool disposing) { if (disposing) file.Dispose(); base.Dispose(disposing); }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// The file's encoding and the hash of the whole file: UTF-8 and UTF-16 by byte order mark, then UTF-8 if every byte
+    /// is valid, otherwise Latin-1. A file over the text limit is read from its start up to the last complete line.
+    /// </summary>
+    static SourceText Load(string path, CancellationToken ct)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+        string name = System.IO.Path.GetFileName(path);
+        long length = stream.Length, end = Math.Min(length, TextLimit);
+        Capacity.Require(name, end * Capacity.OpenFactor);
+        byte[] head = new byte[3]; int got = stream.ReadAtLeast(head, 3, false);
+        bool little = got >= 2 && head[0] == 0xFF && head[1] == 0xFE, big = got >= 2 && head[0] == 0xFE && head[1] == 0xFF, mark = got >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF;
+        bool cut = length > TextLimit;
         if (cut)
         {
-            bool wide = bytes.Length >= 2 && (bytes[0] == 0xFF && bytes[1] == 0xFE || bytes[0] == 0xFE && bytes[1] == 0xFF);
             // In UTF-8 and Latin-1 a line feed is always one byte, so cutting after it never splits a character.
-            int end = wide ? bytes.Length & ~1 : Array.LastIndexOf(bytes, (byte)'\n') + 1;
-            if (end <= 0) throw new InvalidDataException($"{System.IO.Path.GetFileName(path)} has no line breaks in its first 96 MiB.");
-            bytes = bytes[..end];
+            end = LastLine(stream, little || big ? end & ~1L : end, little, big);
+            if (end <= 0) throw new InvalidDataException($"{name} has no line breaks in its first {Capacity.Size(TextLimit)}.");
         }
-        var (text, encoding) = Decode(bytes);
-        if (cut && text.LastIndexOf('\n') is > 0 and var last) text = text[..(last + 1)];
-        return (text, encoding, sha, cut);
+        stream.Position = 0;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var decoder = little || big || mark ? null : new UTF8Encoding(false, true).GetDecoder();
+        bool utf8 = true; long at = 0; var bytes = new byte[1 << 20]; var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length + 4)];
+        for (int count; (count = stream.Read(bytes)) > 0; at += count)
+        {
+            ct.ThrowIfCancellationRequested();
+            hash.AppendData(bytes, 0, count);
+            if (decoder == null || !utf8 || at >= end) continue;
+            int part = (int)Math.Min(count, end - at);
+            try { decoder.GetChars(bytes, 0, part, chars, 0, at + part >= end); }
+            catch (DecoderFallbackException) { utf8 = false; }
+        }
+        var (encoding, label, start) = mark ? ((Encoding)new UTF8Encoding(false), "UTF-8", 3) : little ? (new UnicodeEncoding(false, false), "UTF-16", 2) : big ? (new UnicodeEncoding(true, false), "UTF-16", 2) : utf8 ? (new UTF8Encoding(false), "UTF-8", 0) : (Encoding.Latin1, "Latin-1", 0);
+        return new(path, label, System.Convert.ToHexString(hash.GetHashAndReset()), length, encoding, start, end, cut);
+    }
+
+    /// <summary>The offset after the last line feed before <paramref name="end"/>, or 0.</summary>
+    static long LastLine(FileStream stream, long end, bool little, bool big)
+    {
+        var bytes = new byte[1 << 16];
+        for (long to = end; to > 0;)
+        {
+            int count = (int)Math.Min(bytes.Length, to); to -= count;
+            stream.Position = to; stream.ReadExactly(bytes, 0, count);
+            for (int i = count - 1; i >= 0; i--)
+            {
+                if (little || big) { if ((i & 1) == 0 && bytes[i + (little ? 0 : 1)] == 10 && bytes[i + (little ? 1 : 0)] == 0) return to + i + 2; }
+                else if (bytes[i] == 10) return to + i + 1;
+            }
+        }
+        return 0;
     }
 
     /// <summary>Reads a CSV or TSV again with a chosen delimiter or without a header row.</summary>
     public static SourceTable ReadDelimited(string path, char? delimiter, bool header, CancellationToken ct = default)
     {
-        var (text, encoding, sha, cut) = Load(path);
-        return ReadDelimited(path, text, encoding, sha, new FileInfo(path).Length, delimiter, header, cut, ct);
+        return ReadDelimited(path, Load(path, ct), delimiter, header, ct);
     }
 
-    /// <summary>UTF-8 and UTF-16 by byte order mark, then UTF-8 if every byte is valid, otherwise Latin-1.</summary>
-    static (string Text, string Encoding) Decode(byte[] bytes)
+    /// <summary>Collects JSON rows, adding each new key as a column. Every row keeps one compact copy of its own JSON.</summary>
+    sealed class RowBuilder(string path)
     {
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) return (Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3), "UTF-8");
-        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) return (Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2), "UTF-16");
-        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) return (Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2), "UTF-16");
-        try { return (new UTF8Encoding(false, true).GetString(bytes), "UTF-8"); }
-        catch (DecoderFallbackException) { return (Encoding.Latin1.GetString(bytes), "Latin-1"); }
-    }
-
-    static SourceTable Table(string path, string format, string encoding, string delimiter, string sha, long bytes, List<Dictionary<string, JsonElement>> objects, List<SourceIssue> issues, int issueCount, bool cut = false)
-    {
-        if (objects.Count > MaxRows) { objects.RemoveRange(MaxRows, objects.Count - MaxRows); cut = true; }
-        var columns = new List<string>(); var seen = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in objects) foreach (var key in row.Keys) if (seen.TryAdd(key, columns.Count)) columns.Add(key);
-        if (columns.Count > 500) throw new InvalidDataException($"{System.IO.Path.GetFileName(path)} has more than 500 columns.");
-        var rows = new List<JsonElement[]>(objects.Count);
-        foreach (var row in objects)
+        readonly Dictionary<string, int> seen = new(StringComparer.Ordinal);
+        readonly List<string> columns = [];
+        readonly List<JsonElement[]> rows = [];
+        bool over;
+        /// <summary>False when the row limit was already reached, which marks the table as cut short.</summary>
+        public bool Add(JsonElement value)
         {
+            if (rows.Count >= RowLimit) { over = true; return false; }
+            if ((rows.Count & 8191) == 8191) Capacity.Guard("Reading " + System.IO.Path.GetFileName(path));
+            foreach (var member in value.EnumerateObject()) if (seen.TryAdd(member.Name, columns.Count)) columns.Add(member.Name);
+            if (columns.Count > 500) throw new InvalidDataException($"{System.IO.Path.GetFileName(path)} has more than 500 columns.");
             var cells = new JsonElement[columns.Count];
-            foreach (var (key, value) in row) cells[seen[key]] = value;
+            foreach (var member in value.Clone().EnumerateObject()) cells[seen[member.Name]] = member.Value;
             rows.Add(cells);
+            return true;
         }
-        if (rows.Count == 0) throw new InvalidDataException(issueCount > 0 ? $"No row of {System.IO.Path.GetFileName(path)} could be read. {issues[0].Message}" : $"{System.IO.Path.GetFileName(path)} holds no rows.");
-        return new SourceTable { Path = path, Format = format, Encoding = encoding, Delimiter = delimiter, Sha256 = sha, Bytes = bytes, Columns = [.. columns], Rows = rows, Issues = issues, IssueCount = issueCount, Truncated = cut };
+        public SourceTable Table(string format, SourceText text, List<SourceIssue> issues, int issueCount)
+        {
+            if (rows.Count == 0) throw new InvalidDataException(issueCount > 0 ? $"No row of {System.IO.Path.GetFileName(path)} could be read. {issues[0].Message}" : $"{System.IO.Path.GetFileName(path)} holds no rows.");
+            for (int i = 0; i < rows.Count; i++) if (rows[i].Length < columns.Count) { var cells = rows[i]; Array.Resize(ref cells, columns.Count); rows[i] = cells; }
+            return new SourceTable { Path = path, Format = format, Encoding = text.Label, Delimiter = "", Sha256 = text.Sha256, Bytes = text.Bytes, Columns = [.. columns], Rows = rows, Issues = issues, IssueCount = issueCount, Truncated = text.Cut || over };
+        }
     }
 
-    static Dictionary<string, JsonElement>? Object(JsonElement value)
+    static SourceTable ReadLines(string path, SourceText text, CancellationToken ct)
     {
-        if (value.ValueKind != JsonValueKind.Object) return null;
-        var row = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var member in value.EnumerateObject()) row[member.Name] = member.Value.Clone();
-        return row;
-    }
-
-    static SourceTable ReadLines(string path, string text, string encoding, string sha, long bytes, bool cut, CancellationToken ct)
-    {
-        var objects = new List<Dictionary<string, JsonElement>>(); var issues = new List<SourceIssue>(); int issueCount = 0, number = 0;
-        foreach (var line in text.Split('\n'))
+        var rows = new RowBuilder(path); var issues = new List<SourceIssue>(); int issueCount = 0, number = 0;
+        using var reader = text.Open();
+        foreach (var line in GymFiles.Lines(reader))
         {
             number++;
             if ((number & 1023) == 0) ct.ThrowIfCancellationRequested();
-            if (objects.Count > MaxRows) break;
             if (string.IsNullOrWhiteSpace(line)) continue;
             string? problem = null;
             try
             {
                 using var document = JsonDocument.Parse(line);
-                if (Object(document.RootElement) is { } row) objects.Add(row); else problem = "Not a JSON object.";
+                if (document.RootElement.ValueKind != JsonValueKind.Object) problem = "Not a JSON object.";
+                else if (!rows.Add(document.RootElement)) break;
             }
             catch (JsonException) { problem = "Not valid JSON."; }
             if (problem != null && issueCount++ < MaxIssues) issues.Add(new(number, problem));
         }
-        return Table(path, "JSONL", encoding, "", sha, bytes, objects, issues, issueCount, cut);
+        return rows.Table("JSONL", text, issues, issueCount);
     }
 
-    static SourceTable ReadArray(string path, string text, string encoding, string sha, long bytes, CancellationToken ct)
+    static SourceTable ReadArray(string path, SourceText text, CancellationToken ct)
     {
         JsonDocument document;
-        try { document = JsonDocument.Parse(text); }
+        try
+        {
+            using var reader = text.Open();
+            document = JsonDocument.Parse(reader.ReadToEnd());
+        }
         catch (JsonException error) { throw new InvalidDataException($"{System.IO.Path.GetFileName(path)} is not valid JSON. {error.Message}", error); }
         using (document)
         {
@@ -233,26 +288,28 @@ public static partial class DatasetSources
                 root = lists[0].Value;
             }
             if (root.ValueKind != JsonValueKind.Array) throw new InvalidDataException($"{System.IO.Path.GetFileName(path)} needs to be a list of rows.");
-            var objects = new List<Dictionary<string, JsonElement>>(); var issues = new List<SourceIssue>(); int issueCount = 0, number = 0;
+            var rows = new RowBuilder(path); var issues = new List<SourceIssue>(); int issueCount = 0, number = 0;
             foreach (var item in root.EnumerateArray())
             {
                 number++;
                 if ((number & 1023) == 0) ct.ThrowIfCancellationRequested();
-                if (Object(item) is { } row) objects.Add(row);
+                if (item.ValueKind == JsonValueKind.Object) { if (!rows.Add(item)) break; }
                 else if (issueCount++ < MaxIssues) issues.Add(new(number, "Item is not a JSON object."));
             }
-            return Table(path, "JSON", encoding, "", sha, bytes, objects, issues, issueCount);
+            return rows.Table("JSON", text, issues, issueCount);
         }
     }
 
-    static char Sniff(string text)
+    static char Sniff(SourceText text)
     {
         // The delimiter that splits the first lines into the same number of fields, more than one, wins.
-        var sample = text.Length > 65536 ? text[..65536] : text;
+        var start = new char[65536]; int length;
+        using (var reader = text.Open()) length = reader.ReadBlock(start, 0, start.Length);
+        var sample = new string(start, 0, length);
         char best = ','; int bestScore = 0;
         foreach (char candidate in new[] { ',', '\t', ';', '|' })
         {
-            var counts = Records(sample, candidate).Take(20).Select(r => r.Fields.Count).ToArray();
+            var counts = Records(new StringReader(sample), candidate).Take(20).Select(r => r.Fields.Count).ToArray();
             if (counts.Length == 0 || counts[0] < 2) continue;
             int score = counts.Count(c => c == counts[0]) * counts[0];
             if (score > bestScore) { best = candidate; bestScore = score; }
@@ -261,15 +318,15 @@ public static partial class DatasetSources
     }
 
     /// <summary>RFC 4180 records: quoted fields may hold the delimiter, doubled quotes and line breaks.</summary>
-    static IEnumerable<(List<string> Fields, int Line)> Records(string text, char delimiter)
+    static IEnumerable<(List<string> Fields, int Line)> Records(TextReader text, char delimiter)
     {
         var fields = new List<string>(); var field = new StringBuilder(); bool quoted = false, any = false; int line = 1, start = 1;
-        for (int i = 0; i < text.Length; i++)
+        for (int next; (next = text.Read()) >= 0;)
         {
-            char c = text[i];
+            char c = (char)next;
             if (quoted)
             {
-                if (c == '"') { if (i + 1 < text.Length && text[i + 1] == '"') { field.Append('"'); i++; } else quoted = false; }
+                if (c == '"') { if (text.Peek() == '"') { field.Append('"'); text.Read(); } else quoted = false; }
                 else { if (c == '\n') line++; field.Append(c); }
                 continue;
             }
@@ -277,7 +334,7 @@ public static partial class DatasetSources
             else if (c == delimiter) { fields.Add(field.ToString()); field.Clear(); any = true; }
             else if (c == '\n' || c == '\r')
             {
-                if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                if (c == '\r' && text.Peek() == '\n') text.Read();
                 if (any || field.Length > 0) { fields.Add(field.ToString()); yield return (fields, start); fields = []; }
                 field.Clear(); any = false; line++; start = line;
             }
@@ -286,14 +343,20 @@ public static partial class DatasetSources
         if (any || field.Length > 0) { fields.Add(field.ToString()); yield return (fields, start); }
     }
 
-    static SourceTable ReadDelimited(string path, string text, string encoding, string sha, long bytes, char? chosen, bool header, bool cut, CancellationToken ct)
+    static readonly JsonWriterOptions CellOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    static SourceTable ReadDelimited(string path, SourceText text, char? chosen, bool header, CancellationToken ct)
     {
         char delimiter = chosen ?? Sniff(text);
-        string[]? names = null; var objects = new List<Dictionary<string, JsonElement>>(); var issues = new List<SourceIssue>(); int issueCount = 0, count = 0;
-        foreach (var (fields, line) in Records(text, delimiter))
+        string name = System.IO.Path.GetFileName(path);
+        string[]? names = null; var rows = new List<JsonElement[]>(); var issues = new List<SourceIssue>(); int issueCount = 0, count = 0; bool over = false;
+        // The cells of a row share one JSON array, which costs far less than a document for each cell.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>(4096); using var writer = new Utf8JsonWriter(buffer, CellOptions);
+        using var reader = text.Open();
+        foreach (var (fields, line) in Records(reader, delimiter))
         {
             if ((++count & 1023) == 0) ct.ThrowIfCancellationRequested();
-            if (objects.Count > MaxRows) break;
+            if ((count & 8191) == 0) Capacity.Guard("Reading " + name);
             if (names == null)
             {
                 names = header ? [.. fields.Select((f, i) => string.IsNullOrWhiteSpace(f) ? "column" + (i + 1) : f.Trim())] : [.. fields.Select((_, i) => "column" + (i + 1))];
@@ -302,19 +365,23 @@ public static partial class DatasetSources
                 if (header) continue;
             }
             if (fields.Count > names.Length) { if (issueCount++ < MaxIssues) issues.Add(new(line, $"Has {fields.Count} fields but the header has {names.Length}.")); continue; }
-            var row = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            for (int i = 0; i < fields.Count; i++) row[names[i]] = JsonSerializer.SerializeToElement(fields[i]);
-            objects.Add(row);
+            if (rows.Count >= RowLimit) { over = true; break; }
+            if (fields.Count > 500) throw new InvalidDataException($"{name} has more than 500 columns.");
+            buffer.ResetWrittenCount();
+            writer.Reset();
+            writer.WriteStartArray();
+            foreach (var field in fields) writer.WriteStringValue(field);
+            writer.WriteEndArray();
+            writer.Flush();
+            var cells = new JsonElement[names.Length]; int at = 0;
+            foreach (var cell in JsonElement.Parse(buffer.WrittenSpan).EnumerateArray()) cells[at++] = cell;
+            rows.Add(cells);
         }
         string label = delimiter switch { ',' => "Comma", '\t' => "Tab", ';' => "Semicolon", '|' => "Pipe", _ => delimiter.ToString() };
         // A file cut at a line break may end inside a quoted field, so its last record is not trusted.
-        if (cut && objects.Count > 1) objects.RemoveAt(objects.Count - 1);
-        var table = Table(path, delimiter == '\t' ? "TSV" : "CSV", encoding, label, sha, bytes, objects, issues, issueCount, cut);
-        // Rows shorter than the header keep their missing cells undefined; make sure every header column exists.
-        if (names != null && table.Columns.Length < names.Length)
-            return new SourceTable { Path = path, Format = table.Format, Encoding = encoding, Delimiter = label, Sha256 = sha, Bytes = bytes, Columns = names, Issues = issues, IssueCount = issueCount, Truncated = table.Truncated,
-                Rows = [.. table.Rows.Select(r => { var cells = new JsonElement[names.Length]; for (int i = 0; i < table.Columns.Length; i++) cells[Array.IndexOf(names, table.Columns[i])] = r[i]; return cells; })] };
-        return table;
+        if (text.Cut && !over && rows.Count > 1) rows.RemoveAt(rows.Count - 1);
+        if (rows.Count == 0) throw new InvalidDataException(issueCount > 0 ? $"No row of {name} could be read. {issues[0].Message}" : $"{name} holds no rows.");
+        return new SourceTable { Path = path, Format = delimiter == '\t' ? "TSV" : "CSV", Encoding = text.Label, Delimiter = label, Sha256 = text.Sha256, Bytes = text.Bytes, Columns = names!, Rows = rows, Issues = issues, IssueCount = issueCount, Truncated = text.Cut || over };
     }
 
     /// <summary>The same table under a display name and with a note of where it was downloaded from.</summary>
@@ -614,6 +681,7 @@ public static partial class DatasetSources
         foreach (var draft in Drafts())
         {
             if ((++conversations & 1023) == 0) ct.ThrowIfCancellationRequested();
+            if ((conversations & 8191) == 0) Capacity.Guard("Turning rows into conversations");
             if (draft.Problem != null) { Remove(draft.Problem); continue; }
             var messages = draft.Messages;
             if (!string.IsNullOrWhiteSpace(map.SystemPrompt) && (messages.Count == 0 || messages[0].role != "system")) messages.Insert(0, new("system", map.SystemPrompt.Trim()));
@@ -676,7 +744,8 @@ public static partial class DatasetSources
                 if (char.IsLetterOrDigit(c)) { if (gap && builder.Length > 0) builder.Append(' '); builder.Append(char.ToLowerInvariant(c)); gap = false; } else gap = true;
             builder.Append('\n'); gap = false;
         }
-        return builder.ToString();
+        // Only equality matters, and a hash is far smaller than a second copy of every conversation.
+        return Hash(builder.ToString());
     }
 
     static HashSet<string> HeldOutEntities(IEnumerable<GymExample> examples)
@@ -705,7 +774,8 @@ public static partial class DatasetSources
         int trainingCount = converted.Count;
         foreach (var (source, index) in converted.Concat(heldOutFile ?? []).Select((x, i) => (x, i)))
         {
-            if ((unique.Count & 1023) == 0) ct.ThrowIfCancellationRequested();
+            if ((index & 1023) == 0) ct.ThrowIfCancellationRequested();
+            if ((index & 8191) == 8191) Capacity.Guard("The check");
             var example = source;
             foreach (var message in source.messages) { emails += Email().Count(message.content); phones += Phone().Count(Email().Replace(message.content, " ")); }
             if (options.MaskPersonal) example = source with { messages = [.. source.messages.Select(m => m with { content = Phone().Replace(Email().Replace(m.content, "[EMAIL]"), "[PHONE]") })] };
@@ -720,23 +790,21 @@ public static partial class DatasetSources
         IEnumerable<(GymExample Example, string Key)> chosen = unique;
         if (unique.Count > keep)
         {
-            var queues = unique.GroupBy(x => x.Example.entity, StringComparer.Ordinal).OrderBy(g => Hash(options.Seed + "\n" + g.Key), StringComparer.Ordinal)
-                .Select(g => new Queue<(GymExample, string)>(g.OrderBy(x => Hash(options.Seed + "\n" + x.Key), StringComparer.Ordinal))).ToList();
-            var picked = new HashSet<string>(StringComparer.Ordinal);
-            while (picked.Count < keep)
-                foreach (var queue in queues) { if (queue.Count > 0 && picked.Count < keep) picked.Add(queue.Dequeue().Item2); }
+            var picked = Sample(unique, keep, options.Seed);
             chosen = unique.Where(x => picked.Contains(x.Key));
         }
         var examples = chosen.Select(x => x.Example).ToList();
 
         // A held-out conversation whose text also sits in training would make the test easier than it is.
         int leaks = 0;
+        var normal = new Dictionary<GymExample, string>(examples.Count, ReferenceEqualityComparer.Instance);
+        foreach (var example in examples) { if ((normal.Count & 1023) == 0) ct.ThrowIfCancellationRequested(); normal[example] = Normal(example); }
         for (int round = 0; round < 8; round++)
         {
             var held = HeldOutEntities(examples);
-            var training = examples.Where(x => !held.Contains(x.entity)).Select(Normal).ToHashSet(StringComparer.Ordinal);
+            var training = examples.Where(x => !held.Contains(x.entity)).Select(x => normal[x]).ToHashSet(StringComparer.Ordinal);
             int before = examples.Count;
-            examples.RemoveAll(x => held.Contains(x.entity) && training.Contains(Normal(x)));
+            examples.RemoveAll(x => held.Contains(x.entity) && training.Contains(normal[x]));
             leaks += before - examples.Count;
             // Removing every conversation of an entity changes which entities are held out, so look again.
             if (before == examples.Count || HeldOutEntities(examples).SetEquals(held)) break;
@@ -749,6 +817,20 @@ public static partial class DatasetSources
         return new([.. examples], converted.Count, converted.Count - passed, passed, leaks, emails, phones, examples.Select(x => x.entity).Distinct(StringComparer.Ordinal).Count(), heldOut.Count, examples.Count - heldCount, heldCount, bytes, longest);
     }
 
+    /// <summary>Deals one conversation per entity in turn until enough are picked. Entities that run out leave the round.</summary>
+    static HashSet<string> Sample(List<(GymExample Example, string Key)> from, int keep, string seed)
+    {
+        var queues = from.GroupBy(x => x.Example.entity, StringComparer.Ordinal).OrderBy(g => Hash(seed + "\n" + g.Key), StringComparer.Ordinal)
+            .Select(g => new Queue<string>(g.Select(x => x.Key).OrderBy(x => Hash(seed + "\n" + x), StringComparer.Ordinal))).ToList();
+        var picked = new HashSet<string>(StringComparer.Ordinal);
+        while (picked.Count < keep && queues.Count > 0)
+        {
+            foreach (var queue in queues) { if (picked.Count >= keep) break; picked.Add(queue.Dequeue()); }
+            queues.RemoveAll(q => q.Count == 0);
+        }
+        return picked;
+    }
+
     static CheckReport CheckOwn(List<(GymExample Example, string Key)> unique, HashSet<string> fromFile, int converted, int passed, int keep, int emails, int phones, CheckOptions options)
     {
         var heldEntities = unique.Where(x => fromFile.Contains(x.Key)).Select(x => x.Example.entity).ToHashSet(StringComparer.Ordinal);
@@ -758,11 +840,7 @@ public static partial class DatasetSources
         int sizeLeftOut = Math.Max(0, training.Count - keep);
         if (training.Count > keep)
         {
-            var queues = training.GroupBy(x => x.Example.entity, StringComparer.Ordinal).OrderBy(g => Hash(options.Seed + "\n" + g.Key), StringComparer.Ordinal)
-                .Select(g => new Queue<(GymExample, string)>(g.OrderBy(x => Hash(options.Seed + "\n" + x.Key), StringComparer.Ordinal))).ToList();
-            var picked = new HashSet<string>(StringComparer.Ordinal);
-            while (picked.Count < keep)
-                foreach (var queue in queues) { if (queue.Count > 0 && picked.Count < keep) picked.Add(queue.Dequeue().Item2); }
+            var picked = Sample(training, keep, options.Seed);
             training = [.. training.Where(x => picked.Contains(x.Key))];
         }
         var trainingText = training.Select(x => Normal(x.Example)).ToHashSet(StringComparer.Ordinal);
@@ -784,8 +862,8 @@ public static partial class DatasetSources
         : report.Entities < 2 ? "Every conversation has the same entity. Choose an entity column with at least two values, or none."
         : report.OwnHeldOut != null && report.HeldOut == 0 ? "No held-out conversations are left. Check the held-out file's mapping, or that it does not repeat training."
         : report.OwnHeldOut != null && report.Training == 0 ? "No training conversations are left: each one shares its entity with the held-out file. In the mapping, choose an entity whose values differ between the files, or none."
-        : report.Examples.Length > GymDatasets.MaxExamples ? "Training and held-out conversations together are over 50,000. Keep fewer for training."
-        : report.Bytes > GymDatasets.MaxSourceBytes ? "The result is larger than 128 MiB. Keep fewer conversations."
+        : report.Examples.Length > GymDatasets.MaxExamples ? "Training and held-out conversations together are over 1,000,000. Keep fewer for training."
+        : report.Bytes > GymDatasets.MaxSourceBytes ? "The result is larger than 1 GiB. Keep fewer conversations."
         : null;
 
     /// <summary>Saves the checked conversations as a dataset, with a record of where they came from beside it.</summary>
@@ -796,7 +874,8 @@ public static partial class DatasetSources
         name = name.Trim();
         if (name.Length is 0 or > 120 || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) throw new InvalidDataException("Give the dataset a name of up to 120 characters without \\ / : * ? \" < > |.");
         var rows = report.Examples;
-        var dataset = new GymDataset(Guid.NewGuid(), name, DateTimeOffset.UtcNow, GymFiles.Hash(string.Join("\n", sources.Select(s => s.Table.Sha256))), rows, GymFiles.Hash(JsonSerializer.Serialize(rows)), report.OwnHeldOut);
+        Capacity.RequireDisk(root, report.Bytes * 2);
+        var dataset = new GymDataset(Guid.NewGuid(), name, DateTimeOffset.UtcNow, GymFiles.Hash(string.Join("\n", sources.Select(s => s.Table.Sha256))), rows, GymFiles.HashJson(rows), report.OwnHeldOut);
         GymDatasets.Save(root, dataset);
         GymFiles.Atomic(System.IO.Path.Combine(root, "datasets", dataset.Id + ".source"), new
         {

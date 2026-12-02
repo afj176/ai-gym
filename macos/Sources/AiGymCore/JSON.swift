@@ -67,26 +67,59 @@ extension JSON: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, Express
 public enum NetJSON {
     static let html: Set<UInt32> = [0x22, 0x26, 0x27, 0x2B, 0x3C, 0x3E, 0x60]
 
+    /// What each ASCII byte is written as, or nothing when it is written as it is.
+    static let escapes: [[UInt8]] = (0..<128).map { (code: UInt32) -> [UInt8] in
+        switch code {
+        case 0x5C: return Array("\\\\".utf8)
+        case 0x08: return Array("\\b".utf8)
+        case 0x09: return Array("\\t".utf8)
+        case 0x0A: return Array("\\n".utf8)
+        case 0x0C: return Array("\\f".utf8)
+        case 0x0D: return Array("\\r".utf8)
+        default: return html.contains(code) || code < 0x20 || code >= 0x7F ? unit(UInt16(code)) : []
+        }
+    }
+
+    static func unit(_ code: UInt16) -> [UInt8] {
+        let digits = Array("0123456789ABCDEF".utf8)
+        return [0x5C, 0x75] + [12, 8, 4, 0].map { digits[Int(code >> UInt16($0) & 15)] }
+    }
+
     public static func escape(_ text: String) -> String {
-        var out = "\""
-        for unit in text.utf16 {
-            let code = UInt32(unit)
-            switch code {
-            case 0x5C: out += "\\\\"
-            case 0x08: out += "\\b"
-            case 0x09: out += "\\t"
-            case 0x0A: out += "\\n"
-            case 0x0C: out += "\\f"
-            case 0x0D: out += "\\r"
-            default:
-                if html.contains(code) || code < 0x20 || code >= 0x7F {
-                    out += "\\u" + String(format: "%04X", code)
-                } else {
-                    out.unicodeScalars.append(Unicode.Scalar(code)!)
+        var out: [UInt8] = []
+        escape(text, into: &out)
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    static func escape(_ text: String, into out: inout [UInt8]) {
+        out.append(0x22)
+        var text = text
+        text.withUTF8 { bytes in
+            var i = 0, plain = 0
+            escapes.withUnsafeBufferPointer { table in
+                while i < bytes.count {
+                    let c = bytes[i]
+                    if c < 0x80 {
+                        if !table[Int(c)].isEmpty { out.append(contentsOf: bytes[plain..<i]); out.append(contentsOf: table[Int(c)]); plain = i + 1 }
+                        i += 1
+                        continue
+                    }
+                    // Swift strings are valid UTF-8, so the lead byte gives the length.
+                    out.append(contentsOf: bytes[plain..<i])
+                    let length = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2
+                    var scalar = UInt32(c) & (length == 4 ? 0x07 : length == 3 ? 0x0F : 0x1F)
+                    for k in 1..<length { scalar = scalar << 6 | UInt32(bytes[i + k] & 0x3F) }
+                    if scalar > 0xFFFF {
+                        out.append(contentsOf: unit(UInt16(0xD800 + ((scalar - 0x10000) >> 10))))
+                        out.append(contentsOf: unit(UInt16(0xDC00 + ((scalar - 0x10000) & 0x3FF))))
+                    } else { out.append(contentsOf: unit(UInt16(scalar))) }
+                    i += length
+                    plain = i
                 }
             }
+            out.append(contentsOf: bytes[plain..<bytes.count])
         }
-        return out + "\""
+        out.append(0x22)
     }
 
     public static func number(_ value: Double) -> String {
@@ -98,41 +131,42 @@ public enum NetJSON {
 
     /// JsonSerializer.Serialize, or with `indent` the WriteIndented form (two spaces, "key": value).
     public static func write(_ value: JSON, indent: Bool = false) -> String {
-        var out = ""
+        var out: [UInt8] = []
         write(value, indent ? 0 : nil, into: &out)
-        return out
+        return String(decoding: out, as: UTF8.self)
     }
 
-    static func write(_ value: JSON, _ depth: Int?, into out: inout String) {
+    static func write(_ value: JSON, _ depth: Int?, into out: inout [UInt8]) {
+        func put(_ text: String) { out.append(contentsOf: text.utf8) }
         switch value {
-        case .null: out += "null"
-        case let .bool(b): out += b ? "true" : "false"
-        case let .int(i): out += String(i)
-        case let .double(d): out += number(d)
-        case let .string(s): out += escape(s)
-        case let .verbatim(s): out += "\"" + s + "\""
+        case .null: put("null")
+        case let .bool(b): put(b ? "true" : "false")
+        case let .int(i): put(String(i))
+        case let .double(d): put(number(d))
+        case let .string(s): escape(s, into: &out)
+        case let .verbatim(s): put("\"" + s + "\"")
         case let .array(items):
-            if items.isEmpty { out += "[]"; return }
+            if items.isEmpty { put("[]"); return }
             guard let depth else {
-                out += "["
-                for (i, item) in items.enumerated() { if i > 0 { out += "," }; write(item, nil, into: &out) }
-                out += "]"; return
+                put("[")
+                for (i, item) in items.enumerated() { if i > 0 { put(",") }; write(item, nil, into: &out) }
+                put("]"); return
             }
             let pad = String(repeating: "  ", count: depth), inner = pad + "  "
-            out += "[\n"
-            for (i, item) in items.enumerated() { if i > 0 { out += ",\n" }; out += inner; write(item, depth + 1, into: &out) }
-            out += "\n" + pad + "]"
+            put("[\n")
+            for (i, item) in items.enumerated() { if i > 0 { put(",\n") }; put(inner); write(item, depth + 1, into: &out) }
+            put("\n" + pad + "]")
         case let .object(pairs):
-            if pairs.isEmpty { out += "{}"; return }
+            if pairs.isEmpty { put("{}"); return }
             guard let depth else {
-                out += "{"
-                for (i, pair) in pairs.enumerated() { if i > 0 { out += "," }; out += escape(pair.0) + ":"; write(pair.1, nil, into: &out) }
-                out += "}"; return
+                put("{")
+                for (i, pair) in pairs.enumerated() { if i > 0 { put(",") }; escape(pair.0, into: &out); put(":"); write(pair.1, nil, into: &out) }
+                put("}"); return
             }
             let pad = String(repeating: "  ", count: depth), inner = pad + "  "
-            out += "{\n"
-            for (i, pair) in pairs.enumerated() { if i > 0 { out += ",\n" }; out += inner + escape(pair.0) + ": "; write(pair.1, depth + 1, into: &out) }
-            out += "\n" + pad + "}"
+            put("{\n")
+            for (i, pair) in pairs.enumerated() { if i > 0 { put(",\n") }; put(inner); escape(pair.0, into: &out); put(": "); write(pair.1, depth + 1, into: &out) }
+            put("\n" + pad + "}")
         }
     }
 }
@@ -144,17 +178,17 @@ public struct JSONError: Error, CustomStringConvertible {
 }
 
 public struct JSONParser {
-    let scalars: [Unicode.Scalar]
+    let bytes: [UInt8]
     var index = 0
     let maxDepth: Int
     let rejectDuplicates: Bool
 
     public static func parse(_ text: String, maxDepth: Int = 64, rejectDuplicates: Bool = false) throws -> JSON {
-        var parser = JSONParser(scalars: Array(text.unicodeScalars), maxDepth: maxDepth, rejectDuplicates: rejectDuplicates)
+        var parser = JSONParser(bytes: Array(text.utf8), maxDepth: maxDepth, rejectDuplicates: rejectDuplicates)
         parser.skip()
         let value = try parser.value(depth: 1)
         parser.skip()
-        if parser.index != parser.scalars.count { throw JSONError(description: "Unexpected text after the JSON value.") }
+        if parser.index != parser.bytes.count { throw JSONError(description: "Unexpected text after the JSON value.") }
         return value
     }
 
@@ -166,60 +200,60 @@ public struct JSONParser {
     }
 
     mutating func skip() {
-        while index < scalars.count, [" ", "\t", "\n", "\r"].contains(scalars[index]) { index += 1 }
+        while index < bytes.count, bytes[index] == 0x20 || bytes[index] == 0x09 || bytes[index] == 0x0A || bytes[index] == 0x0D { index += 1 }
     }
 
     mutating func expect(_ text: String) throws {
-        for scalar in text.unicodeScalars {
-            guard index < scalars.count, scalars[index] == scalar else { throw JSONError(description: "Expected '\(text)'.") }
+        for byte in text.utf8 {
+            guard index < bytes.count, bytes[index] == byte else { throw JSONError(description: "Expected '\(text)'.") }
             index += 1
         }
     }
 
     mutating func value(depth: Int) throws -> JSON {
         if depth > maxDepth { throw JSONError(description: "JSON is nested too deeply.") }
-        guard index < scalars.count else { throw JSONError(description: "Unexpected end of JSON.") }
-        switch scalars[index] {
-        case "{":
+        guard index < bytes.count else { throw JSONError(description: "Unexpected end of JSON.") }
+        switch bytes[index] {
+        case UInt8(ascii: "{"):
             index += 1; skip()
             var pairs: [(String, JSON)] = []
-            if index < scalars.count, scalars[index] == "}" { index += 1; return .object(pairs) }
+            if index < bytes.count, bytes[index] == UInt8(ascii: "}") { index += 1; return .object(pairs) }
             while true {
                 skip()
-                guard index < scalars.count, scalars[index] == "\"" else { throw JSONError(description: "Expected a property name.") }
+                guard index < bytes.count, bytes[index] == UInt8(ascii: "\"") else { throw JSONError(description: "Expected a property name.") }
                 let key = try string()
                 if rejectDuplicates, pairs.contains(where: { $0.0 == key }) { throw JSONError(description: "Duplicate property '\(key)'.") }
                 skip(); try expect(":"); skip()
                 pairs.append((key, try value(depth: depth + 1)))
                 skip()
-                guard index < scalars.count else { throw JSONError(description: "Unexpected end of JSON.") }
-                if scalars[index] == "," { index += 1; continue }
-                if scalars[index] == "}" { index += 1; return .object(pairs) }
+                guard index < bytes.count else { throw JSONError(description: "Unexpected end of JSON.") }
+                if bytes[index] == UInt8(ascii: ",") { index += 1; continue }
+                if bytes[index] == UInt8(ascii: "}") { index += 1; return .object(pairs) }
                 throw JSONError(description: "Expected ',' or '}'.")
             }
-        case "[":
+        case UInt8(ascii: "["):
             index += 1; skip()
             var items: [JSON] = []
-            if index < scalars.count, scalars[index] == "]" { index += 1; return .array(items) }
+            if index < bytes.count, bytes[index] == UInt8(ascii: "]") { index += 1; return .array(items) }
             while true {
                 skip()
                 items.append(try value(depth: depth + 1))
                 skip()
-                guard index < scalars.count else { throw JSONError(description: "Unexpected end of JSON.") }
-                if scalars[index] == "," { index += 1; continue }
-                if scalars[index] == "]" { index += 1; return .array(items) }
+                guard index < bytes.count else { throw JSONError(description: "Unexpected end of JSON.") }
+                if bytes[index] == UInt8(ascii: ",") { index += 1; continue }
+                if bytes[index] == UInt8(ascii: "]") { index += 1; return .array(items) }
                 throw JSONError(description: "Expected ',' or ']'.")
             }
-        case "\"": return .string(try string())
-        case "t": try expect("true"); return .bool(true)
-        case "f": try expect("false"); return .bool(false)
-        case "n": try expect("null"); return .null
+        case UInt8(ascii: "\""): return .string(try string())
+        case UInt8(ascii: "t"): try expect("true"); return .bool(true)
+        case UInt8(ascii: "f"): try expect("false"); return .bool(false)
+        case UInt8(ascii: "n"): try expect("null"); return .null
         default: return try number()
         }
     }
 
     mutating func hex4() throws -> UInt32 {
-        guard index + 4 <= scalars.count, let value = UInt32(String(String.UnicodeScalarView(scalars[index..<index + 4])), radix: 16) else {
+        guard index + 4 <= bytes.count, let value = UInt32(String(decoding: bytes[index..<index + 4], as: UTF8.self), radix: 16) else {
             throw JSONError(description: "Invalid \\u escape.")
         }
         index += 4
@@ -228,30 +262,33 @@ public struct JSONParser {
 
     mutating func string() throws -> String {
         index += 1
-        var units: [UInt16] = []
+        var units: [UInt16] = [], plain = index, escapedAny = false
         while true {
-            guard index < scalars.count else { throw JSONError(description: "Unterminated string.") }
-            let scalar = scalars[index]
+            guard index < bytes.count else { throw JSONError(description: "Unterminated string.") }
+            let byte = bytes[index]
             index += 1
-            if scalar == "\"" { break }
-            if scalar.value < 0x20 { throw JSONError(description: "Control character in string.") }
-            if scalar != "\\" { units.append(contentsOf: String(scalar).utf16); continue }
-            guard index < scalars.count else { throw JSONError(description: "Unterminated escape.") }
-            let escaped = scalars[index]
+            if byte == 0x22 { break }
+            if byte < 0x20 { throw JSONError(description: "Control character in string.") }
+            if byte != 0x5C { continue }
+            escapedAny = true
+            units.append(contentsOf: String(decoding: bytes[plain..<index - 1], as: UTF8.self).utf16)
+            guard index < bytes.count else { throw JSONError(description: "Unterminated escape.") }
+            let escaped = bytes[index]
             index += 1
             switch escaped {
-            case "\"": units.append(0x22)
-            case "\\": units.append(0x5C)
-            case "/": units.append(0x2F)
-            case "b": units.append(0x08)
-            case "f": units.append(0x0C)
-            case "n": units.append(0x0A)
-            case "r": units.append(0x0D)
-            case "t": units.append(0x09)
-            case "u": units.append(UInt16(try hex4()))
+            case 0x22, 0x5C, 0x2F: units.append(UInt16(escaped))
+            case UInt8(ascii: "b"): units.append(0x08)
+            case UInt8(ascii: "f"): units.append(0x0C)
+            case UInt8(ascii: "n"): units.append(0x0A)
+            case UInt8(ascii: "r"): units.append(0x0D)
+            case UInt8(ascii: "t"): units.append(0x09)
+            case UInt8(ascii: "u"): units.append(UInt16(try hex4()))
             default: throw JSONError(description: "Invalid escape.")
             }
+            plain = index
         }
+        if !escapedAny { return String(decoding: bytes[plain..<index - 1], as: UTF8.self) }
+        units.append(contentsOf: String(decoding: bytes[plain..<index - 1], as: UTF8.self).utf16)
         let text = String(decoding: units, as: UTF16.self)
         if !text.utf16.elementsEqual(units) { throw JSONError(description: "Unpaired surrogate in string.") }
         return text
@@ -259,15 +296,15 @@ public struct JSONParser {
 
     mutating func number() throws -> JSON {
         let start = index
-        if index < scalars.count, scalars[index] == "-" { index += 1 }
+        if index < bytes.count, bytes[index] == 0x2D { index += 1 }
         var isDouble = false
-        while index < scalars.count {
-            let s = scalars[index]
-            if ("0"..."9").contains(s) { index += 1 }
-            else if s == "." || s == "e" || s == "E" || s == "+" || s == "-" { isDouble = true; index += 1 }
+        while index < bytes.count {
+            let s = bytes[index]
+            if s >= 0x30 && s <= 0x39 { index += 1 }
+            else if s == 0x2E || s == 0x65 || s == 0x45 || s == 0x2B || s == 0x2D { isDouble = true; index += 1 }
             else { break }
         }
-        let text = String(String.UnicodeScalarView(scalars[start..<index]))
+        let text = String(decoding: bytes[start..<index], as: UTF8.self)
         if text.isEmpty || text == "-" { throw JSONError(description: "Unexpected character in JSON.") }
         if !isDouble, let value = Int(text) { return .int(value) }
         guard let value = Double(text), value.isFinite else { throw JSONError(description: "Invalid number '\(text)'.") }

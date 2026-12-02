@@ -100,7 +100,7 @@ public enum Autopilot {
     /// the first-rows preview is checked before anything is downloaded. `progress` gets a message and KiB done of KiB to fetch.
     public static func importSplit(_ client: HubDatasetClient, root: URL = Store.root, dataset id: String, split wanted: String, keep: Int,
                                    progress: ((String, Int?, Int?) -> Void)? = nil, cancel: Cancellation? = nil) throws -> AutopilotOutcome {
-        guard (2...Datasets.maxExamples).contains(keep) else { throw LabError("Keep between 2 and 50,000 conversations.") }
+        guard (2...Datasets.maxExamples).contains(keep) else { throw LabError("Keep between 2 and 1,000,000 conversations.") }
         var session = AddDatasetSession(hub: client)
         session.choose(.hub)
         let review = try open(&session, id, gated: { "\($0) is gated. Add it yourself from Datasets after accepting its terms." }, cancel: cancel)
@@ -140,7 +140,10 @@ public enum Autopilot {
         guard let conversion = item.conversion else { throw LabError("The rows could not be turned into conversations.") }
         _ = session.startCheck()
         let check = session.choosePreset(keep)
+        if let cancel { cancel.onCancel { check.cancel() } }
         session.finish(check, check.perform())
+        if cancel?.isCancelled == true { throw CancellationError() }
+        if let failed = session.saveError { throw LabError(failed) }
         if let blocker = session.blocker { throw SetupRequired(reason: blocker) }
         guard let report = session.report else { throw LabError("The check did not finish.") }
         guard let dataset = session.save(root: root) else { throw LabError(session.saveReason) }

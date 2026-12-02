@@ -37,7 +37,7 @@ public static class DatasetTokens
         try
         {
             string input = Path.Combine(folder, "input.jsonl"), output = Path.Combine(folder, "counts.json");
-            await File.WriteAllTextAsync(input, string.Concat(examples.Select(x => JsonSerializer.Serialize(new { messages = x.messages }) + "\n")), new UTF8Encoding(false), ct);
+            await File.WriteAllLinesAsync(input, examples.Select(x => JsonSerializer.Serialize(new { messages = x.messages })), new UTF8Encoding(false), ct);
             var start = new ProcessStartInfo(python) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (var argument in new[] { "-u", script, "--base", baseModel, "--input", input, "--output", output }) start.ArgumentList.Add(argument);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Python could not be started.");

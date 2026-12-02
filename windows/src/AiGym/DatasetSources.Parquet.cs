@@ -14,7 +14,7 @@ namespace AiGym;
 public static partial class DatasetSources
 {
     /// <summary>Rows read from one Parquet file. Larger files are read up to this many rows and marked as cut short.</summary>
-    public const int MaxParquetRows = MaxRows;
+    public static int MaxParquetRows => RowLimit;
     /// <summary>Page bytes one file may unpack to while its rows are read.</summary>
     public const long MaxParquetUnpackedBytes = 1L << 30;
     /// <summary>Values (one per leaf column per row, list element or null) one file may hold in the rows that are read.</summary>
@@ -58,6 +58,7 @@ public static partial class DatasetSources
                 // Each row arrives as one JSON array of its cells, in column order.
                 var cells = new JsonElement[reader.Columns.Length]; int i = 0;
                 foreach (var cell in JsonSerializer.Deserialize<JsonElement>(line, RowOptions).EnumerateArray()) cells[i++] = cell;
+                if ((rows.Count & 8191) == 8191) Capacity.Guard("Reading " + name);
                 rows.Add(cells);
             });
         }

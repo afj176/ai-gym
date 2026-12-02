@@ -2,7 +2,7 @@
 
 Ports windows/tests/AiGym.DatasetChecks/ParquetChecks.cs: every input in shared/tools/FixtureGen/parquet must read
 exactly as pyarrow reads it (the .pyarrow.jsonl sidecars), with the standard-library zstd decoder as well as whichever
-path the system has; large files are cut at 200,000 rows; what is not supported is refused with its name; and damaged
+path the system has; large files are cut at the row limit; what is not supported is refused with its name; and damaged
 files are refused without crashing or hanging.
 """
 from __future__ import annotations
@@ -204,14 +204,16 @@ def limits(root: Path) -> None:
     # More rows than are read: three row groups of 100,000, cut at 200,000, also across the files of a split.
     big = root / "big.parquet"
     big.write_bytes(flat([("n", False), ("text", True)], [[i, None if i % 5 == 0 else f"row {i}"] for i in range(300000)], 100000, codec=1))
+    row_limit, sources.MAX_ROWS = sources.MAX_ROWS, 200_000
     cut = sources.read_file(big)
-    check(len(cut.rows) == parquet.MAX_ROWS and cut.truncated and cut.rows[-1][0].raw == "199999" and cut.rows[5][1] is None
+    check(len(cut.rows) == sources.MAX_ROWS and cut.truncated and cut.rows[-1][0].raw == "199999" and cut.rows[5][1] is None
           and cut.rows[6][1] == "row 6", "a Parquet file of 300,000 rows is read up to 200,000 and marked as cut short")
     small = root / "small.parquet"
     small.write_bytes(flat([("n", False), ("text", True)], [[i, "x"] for i in range(1000)], 400))
     parts = sources.read_parts([small, big], "split", "test")
-    check(len(parts.rows) == parquet.MAX_ROWS and parts.truncated and parts.rows[1000][0].raw == "0" and parts.file == "split"
+    check(len(parts.rows) == sources.MAX_ROWS and parts.truncated and parts.rows[1000][0].raw == "0" and parts.file == "split"
           and parts.origin == "test", "the files of a split are read together up to 200,000 rows")
+    sources.MAX_ROWS = row_limit
     whole = sources.read_file(small)
     check(len(whole.rows) == 1000 and not whole.truncated and whole.columns == ["n", "text"], "a Parquet file of several row groups is read whole")
     other = root / "other-columns.parquet"

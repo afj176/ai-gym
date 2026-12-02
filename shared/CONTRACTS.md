@@ -58,7 +58,7 @@ The Windows app uses System.Text.Json with default options.
 
 ### Import
 
-- **Input**: UTF-8 JSONL of at most 128 MiB. A leading BOM is dropped and invalid bytes become U+FFFD.
+- **Input**: UTF-8 JSONL of at most 1 GiB. A leading BOM is dropped and invalid bytes become U+FFFD.
 - **Rows**: split the text on `\n` and skip blank lines. Each row is `{"entity": string, "messages": [{"role", "content"[, "weight"]}][, "origin"]}`.
   - Unknown properties are ignored. A wrong type is a JSON error, and so is `NaN`.
   - **`weight`** is optional, on assistant messages only, and is the integer `0` or `1`. `0` keeps the reply in the conversation as context, but training does not learn from it. Absent, `null` and `1` all mean the reply is learned from. `1.0` and `true` are JSON errors.
@@ -72,7 +72,7 @@ The Windows app uses System.Text.Json with default options.
   - Every content is not blank and is at most 32,000 characters.
   - `weight` is `0` or `1` and appears only on assistant messages. At least one assistant message has a weight other than `0`.
   - `origin` is `"generated"` when present.
-- **Dataset rules**: at most 50,000 rows, at least 2 rows and at least 2 distinct entities. An app that offers a size choice defaults it to 10,000 rows.
+- **Dataset rules**: at most 1,000,000 rows, at least 2 rows and at least 2 distinct entities. An app that offers a size choice defaults it to 10,000 rows.
 - **Error messages**: the fixtures under `invalid/` must all be rejected. The message wording follows Windows:
   - `Row N of <file> is not valid JSON. …`
   - `Invalid example at row N. …`
@@ -87,7 +87,7 @@ The Windows app uses System.Text.Json with default options.
 - `Name` is the file name without its extension.
 - `SourceHash` is the hash of the decoded text.
 - `HeldOut` is optional: a list of entities, from a held-out file of the user's own. When present it is the held-out side in place of the 80/20 split, everywhere a split is used (review, export, Compare, Enrich, Agent lab). It must be non-empty, without repeats, name only entities in `Examples`, and leave at least one entity for training; otherwise the file is skipped. Absent, it is not written, so older datasets keep their hashes. Enriching keeps it.
-- `ContentHash` is the hash of the compact serialization of `Examples`. It is rechecked on load. A file that fails the check, or is larger than 256 MiB, is skipped with a reason and left on disk.
+- `ContentHash` is the hash of the compact serialization of `Examples`. It is rechecked on load. A file that fails the check, or is larger than 2 GiB, is skipped with a reason and left on disk.
 
 ### Split and export
 
@@ -106,8 +106,9 @@ All three clients have the engine, Parquet included. All three have the screens 
 ### Reading
 
 - **Files**: `.jsonl`/`.ndjson` (one JSON object per line), `.json` (a list of objects, or an object holding exactly one list), `.csv`/`.tsv` and `.parquet` (read as in "Reading Parquet" below). At most 4 GiB each.
-- **Large files**: at most 200,000 rows are read from any file. A JSONL, CSV or TSV file over 96 MiB is read from its start up to the last complete line, and a cut CSV drops its last record. A single `.json` document over 96 MiB is refused. The recorded SHA-256 is always of the whole file. Nothing is uploaded.
+- **Large files**: at most 1,000,000 rows are read from any file. A JSONL, CSV or TSV file over 1 GiB is read from its start up to the last complete line, and a cut CSV drops its last record. A single `.json` document over 96 MiB is refused. The recorded SHA-256 is always of the whole file. Nothing is uploaded.
 - **Encoding**: UTF-8 or UTF-16 by byte order mark, then UTF-8 if every byte is valid, otherwise Latin-1.
+- **Memory**: an app never starts what free memory cannot hold. Opening a text file needs 7 times the bytes it reads, importing or loading a dataset 3 times its size (an app whose own memory use differs uses its own measured factors), each with 512 MiB left over; otherwise it is refused with "`<what>` needs about `<size>` of memory, and `<size>` is available. Close other apps, stop a running model, or split the file." Every 8,192 rows or conversations it looks again and stops below 256 MiB free: "`<what>` was stopped because this computer is almost out of memory. Close other apps, stop a running model, or use a smaller file." A saved dataset that does not fit is skipped with the first reason and left on disk. Saving needs twice the result's bytes of free disk.
 - **CSV**: RFC 4180 quoting. The delimiter is sniffed from the first 65,536 characters: for each of comma, tab, semicolon and pipe, in that order, a candidate whose first record has at least 2 fields scores (records among the first 20 with that many fields) × that many; the highest score wins, the earlier candidate on a tie, comma when none qualifies. Header names are trimmed, a blank one becomes `columnN` (1-based), and a repeated one gets ` (2)`, ` (3)`… appended until unique. Without a header the columns are `column1`, `column2`, …. A record with more fields than the header is an issue; a shorter one leaves the missing cells empty. At most 500 columns.
 - **Bad lines** are left out and reported with their line numbers; they never stop the read.
 
@@ -123,7 +124,7 @@ All three clients read Parquet with AI Gym's own reader, not a Parquet library: 
 - **Refused**: "`<name>` could not be read as Parquet. It uses `<feature>`, which AI Gym does not read. Save it again with pyarrow's defaults, or as JSONL or CSV." with `<feature>` exactly one of: `encryption` (an encrypted footer, `encryption_algorithm`, or a column with crypto metadata), `columns kept in another file`, `LZO compression`, `Brotli compression`, `LZ4 compression` (LZ4 and LZ4_RAW), `compression codec <n>`, `the <NAME> encoding for levels` (anything but RLE, e.g. BIT_PACKED), `the <NAME> encoding for dictionary pages`, `the <NAME> encoding for <TYPE> values` (an encoding used on a type it does not fit), `the <NAME> encoding`, `an unknown encoding (<n>)`, `columns nested more than 32 deep`, `a footer over 64 MiB`, `a page header over 16 MiB`. `<NAME>` is PLAIN, GROUP_VAR_INT, PLAIN_DICTIONARY, RLE, BIT_PACKED, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, RLE_DICTIONARY or BYTE_STREAM_SPLIT; `<TYPE>` the physical type's name.
 - **Damaged**: "`<name>` could not be read as Parquet. It looks damaged: `<detail>`." Only the text before the detail is contracted. Every length, offset, count, level and dictionary index is checked against the bytes that hold it before use; a page must fit in its column chunk and unpack to exactly `uncompressed_page_size`; nothing is allocated from a size that has not been checked against the data or a limit.
 - **Limits**:
-  - At most 200,000 rows. Within the row group that reaches it, a column's pages are read until it holds the rows needed (and, for a repeated column, until the next row starts or the column ends). The table is cut short when the row groups' `num_rows` add up to more than was read.
+  - At most 1,000,000 rows. Within the row group that reaches it, a column's pages are read until it holds the rows needed (and, for a repeated column, until the next row starts or the column ends). The table is cut short when the row groups' `num_rows` add up to more than was read.
   - Every dictionary and data page's `uncompressed_page_size` counts before it is unpacked; past 1 GiB (1,073,741,824 bytes) in one file: "`<name>` could not be read as Parquet. Its first rows unpack to more than 1 GiB."
   - Every dictionary and data page's `num_values` counts; past 33,554,432: "`<name>` could not be read as Parquet. Its first rows hold more than 33,554,432 values."
   - Once a row has been read, a row group whose columns' `total_uncompressed_size` or `num_values` (summed) would take either count past its limit is left out with the rest, and the table is cut short.
@@ -183,7 +184,7 @@ Applied to the conversations of every file together, in this order:
 
 1. **Mask** (optional): email addresses become `[EMAIL]` and runs of 10–15 digits that look like phone numbers become `[PHONE]`. They are always counted.
 2. **Duplicates**: conversations with the same compact `messages` JSON are duplicates, whatever their entity. The first is kept.
-3. **Size**: the user chooses how many to keep. The default is 10,000, the least 2 and the most 50,000. When there are more:
+3. **Size**: the user chooses how many to keep. The default is 10,000, the least 2 and the most 1,000,000. When there are more:
    - Order the entities by `hash(seed + "
 " + entity)` and each entity's conversations by `hash(seed + "
 " + hash(messages JSON))`.
@@ -198,7 +199,7 @@ Applied to the conversations of every file together, in this order:
 3. The size choice samples the training conversations only, as above; the held-out file is kept whole (`SizeLeftOut` counts what sampling left out).
 4. A held-out conversation whose text appears in the sampled training conversations is removed, once.
 5. The result is the training conversations in their order, then the held-out ones in theirs. `HeldOutEntities` is the number of held-out entities left, saved in ordinal order as the dataset's `HeldOut`.
-6. It cannot be saved when no held-out or no training conversation is left, or when both together are over 50,000. The source record's `Check` adds `"Split":"file"`, `"HeldOutFile"` (the file's name) and `"SameEntity"`; with the 80/20 split it has `"Split":"entity"` and `"HeldOutFile":null`.
+6. It cannot be saved when no held-out or no training conversation is left, or when both together are over 1,000,000. The source record's `Check` adds `"Split":"file"`, `"HeldOutFile"` (the file's name) and `"SameEntity"`; with the 80/20 split it has `"Split":"entity"` and `"HeldOutFile":null`.
 
 ### Token lengths
 
@@ -221,7 +222,7 @@ All three clients. It ends in the same mapping and check steps as your own files
   - `api/datasets/<id>/revision/refs%2Fconvert%2Fparquet` gives the commit of the Hub's Parquet copy.
   - `datasets-server…/parquet`, `/size` and `/first-rows` give the files, the rows and bytes of each subset and split, and the first rows with column types.
 - **Download**: the Parquet files of one subset and split from `huggingface.co/datasets/<id>/resolve/<parquet commit>/<path>`, in name order, until 256 MiB would be passed. Each is written beside its target and renamed when its size matches. They are kept in `dataset-sources/huggingface/<id>/<parquet commit>/` and reused.
-- **Reading**: the files are read as one table of at most 200,000 rows. A dataset's loading script, or any other code in it, is never fetched or run.
+- **Reading**: the files are read as one table of at most 1,000,000 rows. A dataset's loading script, or any other code in it, is never fetched or run.
 - **Record**: the source record's `Origin` names the dataset, subset, split and both commits.
 
 ## Adding a dataset from Kaggle — `KaggleDatasets.cs`
@@ -350,7 +351,7 @@ The file is an array of `{"Id","Name","Endpoint","Model","ManagedCapability":nul
 | `dataset.quality` | Read | `{}` | `quality`: `{DuplicateGroups,DuplicateExamples,CrossEntityGroups,Qualification}`, grouping examples by the hash of their compact `messages` |
 | `hub.search` | Network | `{query}` exactly, 2–200 characters | `hub-search`: `{query,results:[{dataset,license,nonCommercial,rows,downloads,tasks}]}`, at most 8, gated datasets left out |
 | `hub.review` | Network | `{dataset}` exactly | `hub-review`: `{dataset,commit,license,splits:[{config,split,rows,bytes}],columns:[{name,type}],sampleRows}`, at most 3 rows. Downloads nothing |
-| `hub.import` | SavesFiles | `{dataset,split,keep}` exactly; `keep` 2–50,000 | `hub-import`: downloads the split and saves a new dataset as "Adding a dataset from Hugging Face" does, with the detected mapping and seed `42`. Refuses unrecognised columns. Requires review; never approves export. |
+| `hub.import` | SavesFiles | `{dataset,split,keep}` exactly; `keep` 2–1,000,000 | `hub-import`: downloads the split and saves a new dataset as "Adding a dataset from Hugging Face" does, with the detected mapping and seed `42`. Refuses unrecognised columns. Requires review; never approves export. |
 
 ### Running steps
 
@@ -402,7 +403,7 @@ The file is an array of `{"Id","Name","Endpoint","Model","ManagedCapability":nul
 - **Objective**: the loss covers assistant replies only. System and user messages, and assistant replies with `"weight": 0`, are context. Each learned reply runs from the first token after the template's generation prompt to the end of that turn.
   - A chat template whose turns cannot be located this way is refused before any update.
   - The status carries `trainingTokens` and `learnedTokens` for the training split.
-- **Sizes**: each split holds 1–50,000 examples. An example longer than `SequenceLength` stops the run; nothing is truncated.
+- **Sizes**: each split holds 1–1,000,000 examples. An example longer than `SequenceLength` stops the run; nothing is truncated.
 - **Order**: step `n` trains on example `n mod count` in bundle order, so a run sees the whole split only when Steps is at least its size.
 - **Held-out loss** is the mean over at most 256 held-out examples, evenly spaced through the split and the same at every validation.
 - **Runs started before this objective** have `"protocol": 1` in `identity.json`. They resume with the objective they started with (every token, at most 2,000 examples per split, every held-out example). New runs write `"protocol": 2`.

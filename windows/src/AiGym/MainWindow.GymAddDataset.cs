@@ -39,6 +39,9 @@ public sealed partial class MainWindow
         CheckReport? report = null;
         int position = 0, convertRun = 0, checkRun = 0, keep = DatasetSources.DefaultKeep;
         bool loading = false, building = false;
+        // Reading and converting a large file takes a while, so newer choices cancel older work, and a visit that ended is not added to.
+        CancellationTokenSource? rereading = null, converting = null;
+        int visit = 0;
 
         // A choice shown as a card: a title with one line under it.
         ToggleButton Tile(string title, string hint)
@@ -423,8 +426,9 @@ public sealed partial class MainWindow
             dropZone.Visibility = knownShapes.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             files.Visibility = fileButtons.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             bool ready = items.Count > 0 && items.All(x => x.Conversion is { Examples.Count: > 0 });
-            toCheck.IsEnabled = ready && !loading;
+            toCheck.IsEnabled = ready && !loading && rereading == null;
             mapReason.Text = items.Count == 0 ? "Add a file first."
+                : rereading != null || items.Any(x => x.Conversion is null && x.Error is null) ? "Reading…"
                 : items.FirstOrDefault(x => x.Conversion is null or { Examples.Count: 0 }) is { } blocked ? $"{blocked.Table.File} has no conversations yet. Check its mapping."
                 : "";
         }
@@ -436,13 +440,17 @@ public sealed partial class MainWindow
             item.Conversion = null;
             item.Error = null;
             var (table, map) = (item.Table, item.Map);
+            converting?.Cancel();
+            var stop = (converting = new CancellationTokenSource()).Token;
+            UpdateActions();
             try
             {
-                var conversion = await Task.Run(() => DatasetSources.Convert(table, map));
+                var conversion = await Task.Run(() => DatasetSources.Convert(table, map, stop));
                 if (run != convertRun) return;
                 item.Conversion = conversion;
             }
-            catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException)
+            catch (OperationCanceledException) { return; }
+            catch (Exception error)
             {
                 if (run != convertRun) return;
                 item.Error = error.Message;
@@ -616,6 +624,7 @@ public sealed partial class MainWindow
         {
             if (loading) return;
             loading = true;
+            int opened = visit;
             UpdateActions();
             SourceItem? last = null;
             try
@@ -634,7 +643,9 @@ public sealed partial class MainWindow
                             try { conversion = DatasetSources.Convert(table, map); } catch (InvalidDataException) { }
                             return new SourceItem { Table = table, Columns = columns, Map = map, Why = reason, Sure = sure, Conversion = conversion };
                         });
+                        if (opened != visit) return;
                         items.Add(last = item);
+                        if (item.Table.Truncated) notify($"{item.Table.File} is too large to read whole. AI Gym read its first {item.Table.Rows.Count:N0} rows; the rest are not included. Split the file to use all of it.", InfoBarSeverity.Warning);
                     }
                     catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OutOfMemoryException)
                     {
@@ -725,7 +736,7 @@ public sealed partial class MainWindow
             foreach (var (label, size) in new[] { ("1K", 1000), ("5K", 5000), ("10K · default", 10000), ("25K", 25000), ("All", GymDatasets.MaxExamples) })
             {
                 var toggle = new ToggleButton { Content = label, Tag = size, IsChecked = keep == size, Padding = new Thickness(14, 7, 14, 7) };
-                AutomationProperties.SetName(toggle, size == GymDatasets.MaxExamples ? "Keep all, up to 50,000" : $"Keep {size:N0}");
+                AutomationProperties.SetName(toggle, size == GymDatasets.MaxExamples ? "Keep all, up to 1,000,000" : $"Keep {size:N0}");
                 toggle.Click += (_, _) =>
                 {
                     keep = size;
@@ -1122,6 +1133,9 @@ public sealed partial class MainWindow
         void Reset()
         {
             hubWork?.Cancel();
+            visit++;
+            rereading?.Cancel();
+            converting?.Cancel();
             hubMode = kaggleMode = false;
             items.Clear();
             current = null;
@@ -1172,16 +1186,31 @@ public sealed partial class MainWindow
             if (building || current is not { } item || item.Table.Format is not ("CSV" or "TSV")) return;
             char mark = delimiter.SelectedIndex switch { 1 => '\t', 2 => ';', 3 => '|', _ => ',' };
             bool first = header.IsChecked == true;
+            rereading?.Cancel();
+            var work = rereading = new CancellationTokenSource();
+            UpdateActions();
             try
             {
-                var table = await Task.Run(() => DatasetSources.ReadDelimited(item.Table.Path, mark, first));
-                var columns = DatasetSources.Profile(table);
-                var (map, reason, sure) = DatasetSources.Detect(table, columns);
-                var replacement = new SourceItem { Table = table, Columns = columns, Map = map, Why = reason, Sure = sure, Header = first };
-                items[items.IndexOf(item)] = replacement;
-                Select(replacement);
+                var replacement = await Task.Run(() =>
+                {
+                    var table = DatasetSources.ReadDelimited(item.Table.Path, mark, first, work.Token);
+                    var columns = DatasetSources.Profile(table);
+                    var (map, reason, sure) = DatasetSources.Detect(table, columns);
+                    // Converted here too: another file may be selected by the time this one is ready.
+                    SourceConversion? conversion = null;
+                    try { conversion = DatasetSources.Convert(table, map, work.Token); } catch (InvalidDataException) { }
+                    return new SourceItem { Table = table, Columns = columns, Map = map, Why = reason, Sure = sure, Header = first, Conversion = conversion };
+                });
+                // The file may have been removed, or the view closed, while it was being read.
+                int at = items.IndexOf(item);
+                if (work.IsCancellationRequested || at < 0) return;
+                items[at] = replacement;
+                if (heldItem == item) heldItem = replacement;
+                if (current == item) Select(replacement); else RefreshFiles();
             }
-            catch (Exception error) when (error is IOException or InvalidDataException) { notify(error.Message, InfoBarSeverity.Error); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { if (rereading == work) notify(error.Message, InfoBarSeverity.Error); }
+            finally { if (rereading == work) { rereading = null; UpdateActions(); } }
         }
         delimiter.SelectionChanged += (_, _) => Reread();
         header.Click += (_, _) => Reread();
@@ -1238,17 +1267,25 @@ public sealed partial class MainWindow
             ShowPresets();
             Recheck();
         };
-        save.Click += (_, _) =>
+        save.Click += async (_, _) =>
         {
             if (report is not { } result) return;
             try
             {
                 var options = new CheckOptions(keep, seed.Text.Trim().Length == 0 ? "42" : seed.Text.Trim(), mask.IsOn);
-                var dataset = DatasetSources.Save(Store.Root, name.Text, [.. items.Select(x => (x.Table, x.Map, x.Conversion!))], options, result, lastLongLeftOut, lastHeldFile);
-                Reset();
+                var sources = items.Select(x => (x.Table, x.Map, x.Conversion!)).ToArray();
+                var (title, tokenLimit, heldName) = (name.Text, lastLongLeftOut, lastHeldFile);
+                int started = visit;
+                save.IsEnabled = back.IsEnabled = cancel.IsEnabled = checkStage.IsHitTestVisible = false;
+                saveReason.Text = "Saving…";
+                GymDataset dataset;
+                try { dataset = await Task.Run(() => DatasetSources.Save(Store.Root, title, sources, options, result, tokenLimit, heldName)); }
+                finally { save.IsEnabled = back.IsEnabled = cancel.IsEnabled = checkStage.IsHitTestVisible = true; }
+                saveReason.Text = "";
+                if (started == visit) Reset();
                 saved(dataset);
             }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { saveReason.Text = error.Message; }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OutOfMemoryException) { saveReason.Text = error.Message; }
         };
 
         Select(null);

@@ -35,12 +35,13 @@ struct JobClock {
     var current: Cancellation?
     mutating func next() -> (Int, Cancellation) {
         current?.cancel()
-        run += 1
+        // Unique across sessions, so a result of a closed view is never taken for one of a newer view.
+        run = RunNumber.next()
         let cancellation = Cancellation()
         current = cancellation
         return (run, cancellation)
     }
-    mutating func stop() { current?.cancel(); current = nil; run += 1 }
+    mutating func stop() { current?.cancel(); current = nil; run = RunNumber.next() }
 }
 
 func message(_ error: Error) -> String { AddDatasetSession.describe(error) }
@@ -241,8 +242,8 @@ public struct HubPanel {
         return SourceJob(run: run, cancellation: cancel) { cancel, report in
             let download = try client.download(review, split, root: root, progress: { done, total in report(total == 0 ? 0 : Double(done) / Double(total)) }, cancel: cancel)
             if cancel.isCancelled { throw DatasetError(SourceWeb.stopped) }
-            let table = try DatasetSources.readParts(download.paths, label: HubDatasetClient.label(review, split), origin: HubDatasetClient.origin(review, split))
-            return Download(item: AddDatasetSession.Item.make(table), files: download.files, filesAvailable: download.filesAvailable)
+            let table = try DatasetSources.readParts(download.paths, label: HubDatasetClient.label(review, split), origin: HubDatasetClient.origin(review, split), cancel: cancel)
+            return Download(item: AddDatasetSession.Item.make(table, cancel: cancel), files: download.files, filesAvailable: download.filesAvailable)
         }
     }
 
@@ -424,7 +425,7 @@ public struct KagglePanel {
         return SourceJob(run: run, cancellation: cancel) { cancel, report in
             let path = try client.download(dataset, file, root: root, progress: { done, total in report(total > 0 ? Double(done) / Double(total) : 0) }, cancel: cancel)
             let label = dataset.ref + " · " + (file.name.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent
-            return AddDatasetSession.Item.make(DatasetSources.named(try DatasetSources.read(path), label: label, origin: Self.origin(dataset, file)))
+            return AddDatasetSession.Item.make(DatasetSources.named(try DatasetSources.read(path, cancel: cancel), label: label, origin: Self.origin(dataset, file)), cancel: cancel)
         }
     }
 

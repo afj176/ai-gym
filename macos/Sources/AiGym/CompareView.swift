@@ -233,11 +233,18 @@ struct CompareView: View {
     func refresh() {
         connections = Connections.load()
         if let unreadable = Connections.readError() { notice = Notice(text: unreadable, tone: .error) } // Shell: profile safety
-        datasets = Datasets.load().datasets.sorted { $0.imported > $1.imported }
+        runInBackground({ () -> [Dataset] in
+            let found = Datasets.load().datasets.sorted { $0.imported > $1.imported }
+            for data in found { _ = Datasets.split(data) }
+            return found
+        }, done: { found in
+            datasets = found
+            if !datasets.contains(where: { $0.id == dataset }) { dataset = "" }
+            if running == nil, let id = LabHandoff.match(LabHandoff.takeCompareDataset(), in: datasets) { dataset = id; mode = .setup }
+        }, failed: { _ in })
         evidence = Compare.list()
         if !connections.contains(where: { $0.id == baseline }) { baseline = "" }
         if !connections.contains(where: { $0.id == candidate }) { candidate = "" }
-        if !datasets.contains(where: { $0.id == dataset }) { dataset = "" }
         // "Use in Compare" and "Compare on held-out prompts" land here with the candidate (and the run's dataset) chosen.
         if let wanted = model.compareCandidate, running == nil {
             if let picked = UseInCompare.open(wanted, baseline: baseline, connections: connections) {
@@ -249,7 +256,6 @@ struct CompareView: View {
             model.compareCandidate = nil
             mode = .setup
         }
-        if running == nil, let id = LabHandoff.match(LabHandoff.takeCompareDataset(), in: datasets) { dataset = id; mode = .setup }
         if let current = open, let fresh = evidence.first(where: { $0.url == current.url }) { show(fresh) }
         // Open the latest retained evidence, if any, instead of an empty panel.
         if !started {

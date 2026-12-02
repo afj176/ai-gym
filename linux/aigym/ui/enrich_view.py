@@ -11,7 +11,7 @@ from typing import Callable
 
 from gi.repository import GLib, Gtk
 
-from .. import connections, datasets, enrich, store
+from .. import capacity, connections, datasets, enrich, store
 from .common import box, button, card, clear, dropdown, eyebrow, heading, muted, pill, row, run_async, set_dropdown, tint
 from .lab_page import chat_choices
 
@@ -33,7 +33,7 @@ def _text_block(title: str, text: str) -> Gtk.Box:
 def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callable[[datasets.Dataset], None],
           closed: Callable[[], None]) -> SimpleNamespace:
     """The Enrich view. saved(dataset) runs after the new dataset is saved, closed() when the view is left."""
-    state = {"data": None, "seeds": [], "next": 0, "models": [], "running": False, "building": False, "ask": None, "generation": 0}
+    state = {"data": None, "seeds": [], "next": 0, "models": [], "running": False, "building": False, "ask": None, "generation": 0, "ready": False, "saving": False}
     items: list[enrich.Item] = []
     stop = threading.Event()
 
@@ -112,8 +112,8 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         return state["models"][index] if 0 <= index < len(state["models"]) else None
 
     def update_actions() -> None:
-        data, running = state["data"], state["running"]
-        ready = data is not None and chosen_model() is not None and not running
+        data, running = state["data"], state["running"] or state["saving"]
+        ready = state["ready"] and data is not None and chosen_model() is not None and not running
         trial.set_sensitive(ready and not items)
         rest.set_sensitive(ready and bool(items) and state["next"] < len(state["seeds"]))
         stop_button.set_sensitive(running)
@@ -124,7 +124,9 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         editable = not running and not items
         for widget in (model, instructions, per, count, grade):
             widget.set_sensitive(editable)
-        if data is not None and not running:
+        if data is not None and not state["ready"]:
+            plan.set_text("Reading the conversations…")
+        elif data is not None and not running:
             chosen = options()
             planned = len(enrich.seeds(data, chosen))
             calls = planned * (1 + chosen.per_conversation if chosen.grade else 1)
@@ -174,7 +176,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
 
     def run(how_many: int) -> None:
         data, connection = state["data"], chosen_model()
-        if data is None or connection is None or state["running"]:
+        if data is None or connection is None or state["running"] or not state["ready"]:
             return
         chosen = options()
         if not items:
@@ -232,7 +234,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
     def reset() -> None:
         stop.set()
         state["generation"] += 1
-        state.update(data=None, seeds=[], next=0)
+        state.update(data=None, seeds=[], next=0, ready=False)
         items.clear()
         status.set_text("")
         show_items()
@@ -250,23 +252,48 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         state["building"] = False
         model_note.set_text("No chat model is connected. Start a model or add a connection under Models & connections, then come back."
                             if not state["models"] else "A chat model you run on this computer. Stronger models write better rewrites.")
-        training = len(enrich.seeds(data, enrich.Options(conversations=enrich.MAX_CONVERSATIONS)))
-        count.set_range(1, max(1, training))
-        count.set_value(min(500, max(1, training)))
+        generation = state["generation"]
+
+        def work() -> int:
+            enrich.questions(data)
+            return len(enrich.seeds(data, enrich.Options(conversations=enrich.MAX_CONVERSATIONS)))
+
+        def done(training: int) -> None:
+            if state["generation"] != generation:
+                return
+            state["ready"] = True
+            count.set_range(1, max(1, training))
+            count.set_value(min(500, max(1, training)))
+            update_actions()
         update_actions()
+        run_async(work, done, lambda error: state["generation"] == generation and plan.set_text(capacity.explain(error)))
 
     def do_save() -> None:
         data, connection = state["data"], chosen_model()
-        if data is None or connection is None:
+        if data is None or connection is None or state["saving"]:
             return
-        try:
-            enriched = enrich.build(data, items, name.get_text())
-            enrich.save(store.root(), data, enriched, options(), connection.model, list(items))
-        except (OSError, ValueError) as error:
-            save_reason.set_text(str(error))
-            return
-        reset()
-        saved(enriched)
+        kept, chosen, wanted, generation = list(items), options(), name.get_text(), state["generation"]
+        state["saving"] = True
+        update_actions()
+        save_reason.set_text("Saving…")
+
+        def work() -> datasets.Dataset:
+            enriched = enrich.build(data, kept, wanted)
+            enrich.save(store.root(), data, enriched, chosen, connection.model, kept)
+            return enriched
+
+        def done(enriched: datasets.Dataset) -> None:
+            state["saving"] = False
+            # The view may be enriching another dataset by now.
+            if state["generation"] == generation:
+                reset()
+            saved(enriched)
+
+        def failed(error) -> None:
+            state["saving"] = False
+            update_actions()
+            save_reason.set_text(capacity.explain(error))
+        run_async(work, done, failed)
 
     trial.connect("clicked", lambda *_: run(enrich.TRIAL_SIZE))
     rest.connect("clicked", lambda *_: run(len(state["seeds"])))

@@ -14,17 +14,30 @@ public struct TokenLimit: Equatable, Sendable {
 /// Token lengths, one per conversation, in the order they were counted.
 public struct TokenLengths: Equatable, Sendable {
     public let counts: [Int]
-    public init(_ counts: [Int]) { self.counts = counts }
-
-    public var median: Int { counts.isEmpty ? 0 : counts.sorted()[counts.count / 2] }
-    public var percentile95: Int {
-        counts.isEmpty ? 0 : counts.sorted()[min(counts.count - 1, Int((Double(counts.count) * 0.95).rounded(.up)) - 1)]
+    /// Sorted once: the chart and its text are drawn often.
+    private let sorted: [Int]
+    private let bars: [Int]
+    public init(_ counts: [Int]) {
+        self.counts = counts
+        sorted = counts.sorted()
+        bars = Self.bins(counts, 24, sorted.last ?? 0)
     }
-    public var longest: Int { counts.max() ?? 0 }
-    public func over(_ limit: Int) -> Int { counts.filter { $0 > limit }.count }
+
+    public var median: Int { sorted.isEmpty ? 0 : sorted[sorted.count / 2] }
+    public var percentile95: Int {
+        sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int((Double(sorted.count) * 0.95).rounded(.up)) - 1)]
+    }
+    public var longest: Int { sorted.last ?? 0 }
+    public func over(_ limit: Int) -> Int {
+        var low = 0, high = sorted.count
+        while low < high { let mid = (low + high) / 2; if sorted[mid] > limit { high = mid } else { low = mid + 1 } }
+        return sorted.count - low
+    }
 
     /// Counts in `buckets` equal-width bins from 0 to the longest, for a small bar chart.
-    public func histogram(_ buckets: Int) -> [Int] {
+    public func histogram(_ buckets: Int) -> [Int] { buckets == 24 ? bars : Self.bins(counts, buckets, longest) }
+
+    static func bins(_ counts: [Int], _ buckets: Int, _ longest: Int) -> [Int] {
         var bins = [Int](repeating: 0, count: buckets)
         if counts.isEmpty { return bins }
         let width = Double(max(1, longest)) / Double(buckets)
@@ -53,8 +66,13 @@ public enum DatasetTokens {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: folder) }
         let input = folder.appendingPathComponent("input.jsonl"), output = folder.appendingPathComponent("counts.json")
-        let lines = examples.map { NetJSON.write(.object([("messages", .array($0.messages.map(\.json)))])) + "\n" }.joined()
-        try Data(lines.utf8).write(to: input)
+        let writer = try ByteWriter(input)
+        for example in examples {
+            NetJSON.write(.object([("messages", example.messagesJSON)]), nil, into: &writer.out)
+            writer.out.append(0x0A)
+            try writer.flush()
+        }
+        try writer.finish()
         // Shell: started under the watchdog so it stops if AI Gym quits (OwnedProcess).
         guard let process = try? OwnedProcess.make(python, ["-u", script.path, "--base", baseModel, "--input", input.path, "--output", output.path]) else {
             throw DatasetError("Python could not be started.")

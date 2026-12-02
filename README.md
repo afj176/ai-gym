@@ -25,7 +25,7 @@ shape a dataset, train a LoRA adapter, compare held-out answers, and keep the ev
   - **Hugging Face and Kaggle**: search public datasets, review the licence, splits and first rows, then
     download one split pinned to its commit. Gated Hugging Face datasets open with your read token.
   - **Check before saving**: exact duplicates removed, emails and phone numbers counted or masked, a size
-    you choose (10,000 by default, up to 50,000) spread evenly across entities with a seed, held-out copies
+    you choose (10,000 by default, up to 1,000,000) spread evenly across entities with a seed, held-out copies
     of training conversations removed, and token lengths counted with your base model's own tokenizer.
   - **A split you can trust**: a deterministic 80/20 train / held-out split that keeps each entity's
     examples on one side, or your own held-out file (such as a dataset's test split).

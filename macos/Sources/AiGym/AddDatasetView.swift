@@ -57,12 +57,16 @@ struct AddDatasetView: View {
                         VStack(spacing: 16) { checkCard; tokenCard }.frame(width: (width - 16) * 6 / 11)
                         VStack(spacing: 16) { sizeCard; splitCard; saveCard }.frame(maxWidth: .infinity)
                     }
+                    .disabled(session.saving)
                 } else {
-                    checkCard
-                    tokenCard
-                    sizeCard
-                    splitCard
-                    saveCard
+                    Group {
+                        checkCard
+                        tokenCard
+                        sizeCard
+                        splitCard
+                        saveCard
+                    }
+                    .disabled(session.saving)
                 }
             }
         }
@@ -359,11 +363,12 @@ struct AddDatasetView: View {
                 .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(gym.tint))
             if AddDatasetSession.isDelimited(item) {
                 HStack(spacing: 14) {
-                    Picker("Delimiter", selection: Binding(get: { AddDatasetSession.delimiterIndex(item) }, set: { reread(item, delimiter: $0, header: item.header) })) {
+                    Picker("Delimiter", selection: Binding(get: { session.delimiterIndex(item) }, set: { reread(session.startReread(item.id, delimiter: $0)) })) {
                         ForEach(Array(AddDatasetSession.delimiters.enumerated()), id: \.offset) { Text($0.element.label).tag($0.offset) }
                     }
                     .frame(width: 220)
-                    Toggle("First row is the header", isOn: Binding(get: { item.header }, set: { reread(item, delimiter: AddDatasetSession.delimiterIndex(item), header: $0) }))
+                    Toggle("First row is the header", isOn: Binding(get: { session.header(item) }, set: { reread(session.startReread(item.id, header: $0)) }))
+                    if session.rereading { ProgressView().controlSize(.small) }
                 }
             }
             ScrollView(.horizontal) {
@@ -679,7 +684,7 @@ struct AddDatasetView: View {
         guard let job = session.hub.read() else { return }
         let binding = $session
         runInBackground({ job.perform(progress: { fraction in Task { @MainActor in binding.wrappedValue.hub.progressed(job, fraction) } }) },
-                        done: { result in if let text = session.finishHub(job, result) { notice = Notice(text: text, tone: .info) } }, failed: { _ in })
+                        done: { result in if let text = session.finishHub(job, result) { notice = Notice(text: text, tone: .warn) } }, failed: { _ in })
     }
 
     func kaggleSearch() {
@@ -696,34 +701,35 @@ struct AddDatasetView: View {
         guard let job = session.kaggle.download() else { return }
         let binding = $session
         runInBackground({ job.perform(progress: { fraction in Task { @MainActor in binding.wrappedValue.kaggle.progressed(job, fraction) } }) },
-                        done: { result in if let text = session.finishKaggle(job, result) { notice = Notice(text: text, tone: .info) } }, failed: { _ in })
+                        done: { result in if let text = session.finishKaggle(job, result) { notice = Notice(text: text, tone: .warn) } }, failed: { _ in })
     }
 
-    func reread(_ item: AddDatasetSession.Item, delimiter: Int, header: Bool) {
-        let mark = AddDatasetSession.delimiters[max(0, min(delimiter, AddDatasetSession.delimiters.count - 1))].mark
-        runInBackground({ try AddDatasetSession.reread(item, delimiter: mark, header: header) },
-                        done: { replacement in session.replace(replacement) },
-                        failed: { error in notice = Notice(text: describe(error), tone: .error) })
+    func reread(_ job: AddDatasetSession.RereadJob?) {
+        guard let job else { return }
+        runInBackground({ job.perform() }, done: { result in
+            if let text = session.finish(job, result) {
+                if case .success = result { notice = Notice(text: text, tone: .warn) } else { notice = Notice(text: text, tone: .error) }
+            }
+        }, failed: { _ in })
     }
 
     func save() {
-        guard let data = session.save() else { return }
-        session = AddDatasetSession()
-        saved(data)
+        guard let job = session.startSave() else { return }
+        runInBackground({ job.perform() }, done: { result in
+            let current = session.isCurrent(job)
+            guard let data = session.finish(job, result) else { return }
+            if current { session = AddDatasetSession() }
+            saved(data)
+        }, failed: { _ in })
     }
 }
 
 /// Reads the chosen files off the main thread and adds them to the session. Files that cannot be read are named in the notice.
 func openSources(_ urls: [URL], session: Binding<AddDatasetSession>, notice: Binding<Notice?>) {
-    guard !session.wrappedValue.loading else { return }
-    session.wrappedValue.loading = true
-    let skip = session.wrappedValue.paths
-    runInBackground({ AddDatasetSession.load(urls, skipping: skip) }, done: { result in
-        session.wrappedValue.loading = false
-        session.wrappedValue.add(result.items)
-        if !result.failures.isEmpty { notice.wrappedValue = Notice(text: result.failures.joined(separator: " "), tone: .error) }
+    guard let job = session.wrappedValue.startLoad(urls) else { return }
+    runInBackground({ job.perform() }, done: { result in
+        if let note = session.wrappedValue.finish(job, result) { notice.wrappedValue = Notice(text: note.text, tone: note.tone == .danger ? .error : .warn) }
     }, failed: { error in
-        session.wrappedValue.loading = false
         notice.wrappedValue = Notice(text: describe(error), tone: .error)
     })
 }

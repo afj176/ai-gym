@@ -41,6 +41,13 @@ def digest(path):
     return h.hexdigest()
 
 
+def lines_of(path):
+    """The lines of a bundle file, one at a time, so a large split is never held whole."""
+    with path.open(encoding="utf-8-sig") as stream:
+        for line in stream:
+            yield line
+
+
 class TrainingStop(Exception):
     pass
 
@@ -119,8 +126,7 @@ def run(config_path, probe=False):
             if digest(bundle / name).upper() != manifest["Files"][key].upper():
                 raise ValueError("Training bundle integrity check failed: " + name)
             split = "train" if name == "train.jsonl" else "evaluation"
-            lines = (bundle / name).read_text(encoding="utf-8-sig").splitlines()
-            if len(lines) != sum(r["Split"] == split for r in provenance):
+            if sum(1 for _ in lines_of(bundle / name)) != sum(r["Split"] == split for r in provenance):
                 raise ValueError("Split example counts differ from retained provenance.")
         # A lower bound, not an activation-memory guarantee. Do not attempt a known-impossible load.
         minimum_bytes = 0
@@ -224,16 +230,19 @@ def run(config_path, probe=False):
             return labels
 
         def examples(name):
-            result = []
-            lines = (bundle / name).read_text(encoding="utf-8-sig").splitlines()
-            limit = 2000 if legacy else 50000
-            if not 1 <= len(lines) <= limit:
+            # Every example is checked, but only the ones this run reads are kept: training takes one per step in file order,
+            # and held-out loss uses at most 256 evenly spaced examples, the same ones every time.
+            result, total, learned = [], 0, 0
+            count = sum(1 for _ in lines_of(bundle / name))
+            limit = 2000 if legacy else 1000000
+            if not 1 <= count <= limit:
                 raise ValueError(f"Each split needs 1–{limit:,} examples.")
-            for index, line in enumerate(lines):
+            every = math.ceil(count / 256) if name == "evaluation.jsonl" and not legacy else 1
+            for index, line in enumerate(lines_of(bundle / name)):
                 if index and index % 250 == 0:
                     if (out / "pause.request").exists():
                         raise TrainingStop("Stopped while preparing examples; no model update performed")
-                    emit(state="Loading", detail=f"Preparing {name}: {index:,} of {len(lines):,} examples")
+                    emit(state="Loading", detail=f"Preparing {name}: {index:,} of {count:,} examples")
                 obj = json.loads(line)
                 messages = obj["messages"]
                 if not messages or messages[-1]["role"] != "assistant":
@@ -243,20 +252,19 @@ def run(config_path, probe=False):
                     raise ValueError("Example outside reviewed sequence bound; no silent truncation.")
                 labels = tokens if legacy else reply_labels(messages, tokens)
                 # Kept on the CPU and moved one at a time, so a large dataset does not sit in device memory.
-                result.append((torch.tensor([tokens], dtype=torch.long), torch.tensor([labels], dtype=torch.long)))
-            return result
+                total += len(tokens)
+                learned += sum(label != -100 for label in labels)
+                if index % every == 0 and (name == "evaluation.jsonl" or index < spec["Steps"]):
+                    result.append((torch.tensor([tokens], dtype=torch.long), torch.tensor([labels], dtype=torch.long)))
+            return result, total, learned
 
         def loss_of(example):
             ids, labels = example
             return model(input_ids=ids.to(device), labels=labels.to(device)).loss
 
         step = 0
-        train, evaluation = examples("train.jsonl"), examples("evaluation.jsonl")
-        emit(state="Loading", detail="Examples prepared", trainingTokens=sum(ids.numel() for ids, _ in train),
-             learnedTokens=sum(int((labels != -100).sum()) for _, labels in train))
-        if not legacy:
-            # Held-out loss is measured on at most 256 evenly spaced examples, the same ones every time.
-            evaluation = evaluation[::math.ceil(len(evaluation) / 256)]
+        (train, training_tokens, learned_tokens), (evaluation, _, _) = examples("train.jsonl"), examples("evaluation.jsonl")
+        emit(state="Loading", detail="Examples prepared", trainingTokens=training_tokens, learnedTokens=learned_tokens)
         pointer = out / "latest.json"
         if pointer.exists():
             checkpoint = out / json.loads(pointer.read_text())["directory"]

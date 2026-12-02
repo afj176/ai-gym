@@ -18,13 +18,16 @@ public struct AddDatasetSession {
         public var header: Bool
         public var conversion: SourceConversion?
         public var error: String?
+        /// The conversion this file waits for. Each file has its own, so a change to one never drops another's result.
+        var convertRun = 0
+        var converting: Cancellation?
 
         /// Profiles and detects the table, then converts it with the detected mapping.
-        public static func make(_ table: SourceTable, header: Bool = true, id: String = UUID().uuidString) -> Item {
+        public static func make(_ table: SourceTable, header: Bool = true, id: String = UUID().uuidString, cancel: Cancellation? = nil) -> Item {
             let columns = DatasetSources.profile(table)
             let detected = DatasetSources.detect(table, columns)
             var item = Item(id: id, table: table, columns: columns, mapping: detected.mapping, why: detected.why, confident: detected.confident, header: header)
-            do { item.conversion = try DatasetSources.convert(table, detected.mapping) } catch { item.error = AddDatasetSession.describe(error) }
+            do { item.conversion = try DatasetSources.convert(table, detected.mapping, cancel: cancel) } catch { item.error = AddDatasetSession.describe(error) }
             return item
         }
     }
@@ -49,21 +52,79 @@ public struct AddDatasetSession {
         public let id: String
         let table: SourceTable
         let mapping: SourceMapping
+        let cancellation: Cancellation
         public func perform() -> (conversion: SourceConversion?, error: String?) {
-            do { return (try DatasetSources.convert(table, mapping), nil) } catch { return (nil, AddDatasetSession.describe(error)) }
+            do { return (try DatasetSources.convert(table, mapping, cancel: cancellation), nil) } catch { return (nil, AddDatasetSession.describe(error)) }
         }
     }
 
     public struct CheckJob: Sendable {
         public let run: Int
-        let examples: [Example]
+        /// The conversations of each file but the held-out one.
+        let files: [[Example]]
         /// The held-out file's conversations, when one of the files is chosen as the held-out side.
         let heldOut: [Example]?
         /// That file's name, for the source record.
         public let heldOutFile: String?
         let heldOutID: String?
         public let options: CheckOptions
-        public func perform() -> CheckReport { DatasetSources.check(examples, heldOutFile: heldOut, options) }
+        /// What to leave out as longer than the training length, when tokens were counted.
+        let long: (limit: Int, counts: [Example: Int], tokenizer: String)?
+        let cancellation: Cancellation
+        public func cancel() { cancellation.cancel() }
+        public func perform() -> Result<CheckReport, Error> {
+            Result { () throws -> CheckReport in
+                guard let long else { return try DatasetSources.check(files: files, heldOutFile: heldOut, options, cancel: cancellation) }
+                let fits = { (x: Example) in (long.counts[x] ?? 0) <= long.limit }
+                let kept: [[Example]] = files.map { $0.filter(fits) },
+                    held: [Example]? = heldOut.map { $0.filter(fits) }
+                let before: Int = files.map(\.count).reduce(heldOut?.count ?? 0, +)
+                let after: Int = kept.map(\.count).reduce(held?.count ?? 0, +)
+                var report = try DatasetSources.check(files: kept, heldOutFile: held, options, cancel: cancellation)
+                report.longLeftOut = TokenLimit(limit: long.limit, leftOut: before - after, tokenizer: long.tokenizer)
+                return report
+            }
+        }
+    }
+
+    /// Reads the chosen files off the main thread.
+    public struct LoadJob: Sendable {
+        public let run: Int
+        let urls: [URL]
+        let skipping: [String]
+        let cancellation: Cancellation
+        public func perform() -> (items: [Item], failures: [String], cut: [String]) { AddDatasetSession.load(urls, skipping: skipping, cancel: cancellation) }
+    }
+
+    /// Reads a CSV or TSV again with another delimiter or header choice.
+    public struct RereadJob: Sendable {
+        public let run: Int
+        public let id: String
+        let path: String
+        let delimiter: Int
+        let header: Bool
+        let cancellation: Cancellation
+        public func perform() -> Result<Item, Error> {
+            Result { () throws -> Item in
+                let table = try DatasetSources.readDelimited(URL(fileURLWithPath: path), delimiter: AddDatasetSession.delimiters[delimiter].mark, header: header, cancel: cancellation)
+                return Item.make(table, header: header, id: id, cancel: cancellation)
+            }
+        }
+    }
+
+    public struct SaveJob: @unchecked Sendable {
+        public let run: Int
+        let root: URL, name: String, heldOutFile: String?
+        let sources: [(table: SourceTable, mapping: SourceMapping, conversion: SourceConversion)]
+        let options: CheckOptions, report: CheckReport, tokens: TokenLimit?
+        public func perform() -> Result<Dataset, Error> {
+            Result { () throws -> Dataset in
+                let dataset = try DatasetSources.save(root: root, name: name, sources: sources, options: options, report: report, tokens: tokens, heldOutFile: heldOutFile)
+                // Worked out here so that showing it does no work.
+                _ = Datasets.split(dataset)
+                return dataset
+            }
+        }
     }
 
     public struct CheckRow: Equatable, Sendable {
@@ -91,11 +152,16 @@ public struct AddDatasetSession {
     public var seed = "42"
     public var maskPersonal = false
     public var name = ""
-    public var loading = false
+    private var loadJob: LoadJob?, rereadJob: RereadJob?, saveJob: SaveJob?, checkWork: Cancellation?, tokenWork: Cancellation?
+    /// Files are being read.
+    public var loading: Bool { loadJob != nil }
+    /// A CSV or TSV is being read again.
+    public var rereading: Bool { rereadJob != nil }
+    public var saving: Bool { saveJob != nil }
     public private(set) var report: CheckReport?
     public private(set) var checking = false
     public private(set) var saveError: String?
-    private var convertRun = 0, checkRun = 0
+    private var checkRun = 0
     public private(set) var source = Source.files
     /// The held-out side: false is by entity, 80/20; true is one of the files, chosen with `chooseHeldOutFile`.
     public private(set) var ownSplit = false
@@ -108,6 +174,8 @@ public struct AddDatasetSession {
     /// Length in tokens: counted with the Training lab base model's tokenizer, the way training counts them.
     public private(set) var tokens: TokenLengths?
     private var tokenCounts: [Example: Int] = [:]
+    /// The conversions whose conversations were counted.
+    private var countedConversions = Set<UUID>()
     public private(set) var tokenizerName = ""
     public private(set) var tokenLengthIndex = 2
     public private(set) var leaveLong = true
@@ -131,6 +199,21 @@ public struct AddDatasetSession {
 
     /// Stops any search, review or download, as closing or cancelling does.
     public mutating func stopSources() { hub.stop(); kaggle.stop() }
+
+    /// Closing the view: everything in flight stops, and results that still arrive are ignored. A save is left to finish.
+    public mutating func close() {
+        stopSources()
+        loadJob?.cancellation.cancel()
+        rereadJob?.cancellation.cancel()
+        checkWork?.cancel()
+        tokenWork?.cancel()
+        for item in items { item.converting?.cancel() }
+        (loadJob, rereadJob, saveJob, checkWork, tokenWork) = (nil, nil, nil, nil, nil)
+        checkRun = 0
+        tokenRun = 0
+        checking = false
+        countingTokens = false
+    }
 
     /// A download from Hugging Face joins the files and opens the mapping step. Returns a note to show when the split was
     /// cut short. `originNote` is added to the record's origin, as Autopilot marks the datasets it adds.
@@ -223,15 +306,47 @@ public struct AddDatasetSession {
         return try? Datasets.importJSONL(urls[0])
     }
 
-    /// Reads, profiles, detects and converts each file not already in `skipping`. Files that cannot be read are reported, not thrown.
-    public static func load(_ urls: [URL], skipping: [String] = []) -> (items: [Item], failures: [String]) {
-        var items: [Item] = [], failures: [String] = [], seen = skipping
+    /// Reads, profiles, detects and converts each file not already in `skipping`. Files that cannot be read are reported, not
+    /// thrown, and so are files that were cut short.
+    public static func load(_ urls: [URL], skipping: [String] = [], cancel: Cancellation? = nil) -> (items: [Item], failures: [String], cut: [String]) {
+        var items: [Item] = [], failures: [String] = [], cut: [String] = [], seen = skipping
         for url in urls {
             if seen.contains(where: { $0.caseInsensitiveCompare(url.path) == .orderedSame }) { continue }
             seen.append(url.path)
-            do { items.append(Item.make(try DatasetSources.read(url))) } catch { failures.append("\(url.lastPathComponent) was not added. \(describe(error))") }
+            do {
+                let item = Item.make(try DatasetSources.read(url, cancel: cancel), cancel: cancel)
+                items.append(item)
+                if let note = cutNote(item) { cut.append(note) }
+            } catch { failures.append("\(url.lastPathComponent) was not added. \(describe(error))") }
+            if cancel?.isCancelled == true { break }
         }
-        return (items, failures)
+        return (items, failures, cut)
+    }
+
+    /// Said when a file was not read whole.
+    public static func cutNote(_ item: Item) -> String? {
+        item.table.truncated ? "\(item.table.file) is too large to read whole. AI Gym read its first \(n(item.table.rows.count)) rows; the rest are not included. Split the file to use all of it." : nil
+    }
+
+    /// Hands out the reading of chosen files. Nil while other files are being read or the dataset is being saved.
+    public mutating func startLoad(_ urls: [URL]) -> LoadJob? {
+        guard !loading, !saving else { return nil }
+        let job = LoadJob(run: RunNumber.next(), urls: urls, skipping: paths, cancellation: Cancellation())
+        loadJob = job
+        return job
+    }
+
+    /// Adds the files read and returns what to tell the user. A result that arrives after the view was closed is ignored.
+    public mutating func finish(_ job: LoadJob, _ result: (items: [Item], failures: [String], cut: [String])) -> (text: String, tone: Tone)? {
+        guard job.run == loadJob?.run else { return nil }
+        loadJob = nil
+        if !result.items.isEmpty {
+            // The check no longer describes the files, so it is run again from the mapping step.
+            if stage == .check { back() }
+            add(result.items)
+        }
+        let notes = result.failures + result.cut
+        return notes.isEmpty ? nil : (notes.joined(separator: " "), result.failures.isEmpty ? .warn : .danger)
     }
 
     public var paths: [String] { items.map(\.table.path) }
@@ -249,6 +364,8 @@ public struct AddDatasetSession {
 
     public mutating func removeSelected() {
         guard let i = index else { return }
+        items[i].converting?.cancel()
+        if rereadJob?.id == items[i].id { rereadJob?.cancellation.cancel(); rereadJob = nil }
         items.remove(at: i)
         select(items.first?.id)
     }
@@ -259,11 +376,39 @@ public struct AddDatasetSession {
         return Item.make(table, header: header, id: item.id)
     }
 
+    /// Replaces the file's earlier reading, if the file is still there. The selection does not move.
     public mutating func replace(_ item: Item) {
         guard let i = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[i].converting?.cancel()
         items[i] = item
-        select(item.id)
+        if selectedID == item.id { position = 0 }
     }
+
+    /// Hands out a new reading with another delimiter or header choice. It takes the place of one still running.
+    public mutating func startReread(_ id: String, delimiter: Int? = nil, header: Bool? = nil) -> RereadJob? {
+        guard !saving, let item = items.first(where: { $0.id == id }), Self.isDelimited(item) else { return nil }
+        let mark = max(0, min(delimiter ?? delimiterIndex(item), Self.delimiters.count - 1))
+        rereadJob?.cancellation.cancel()
+        let job = RereadJob(run: RunNumber.next(), id: id, path: item.table.path, delimiter: mark, header: header ?? self.header(item), cancellation: Cancellation())
+        rereadJob = job
+        return job
+    }
+
+    /// Takes the new reading, unless a newer choice, a removed file or a closed view made it stale. Returns an error to show.
+    public mutating func finish(_ job: RereadJob, _ result: Result<Item, Error>) -> String? {
+        guard job.run == rereadJob?.run else { return nil }
+        rereadJob = nil
+        switch result {
+        case let .success(item):
+            replace(item)
+            return Self.cutNote(item)
+        case let .failure(error): return Self.describe(error)
+        }
+    }
+
+    /// The choices to show: the ones being read, or the ones the file was read with.
+    public func delimiterIndex(_ item: Item) -> Int { rereadJob?.id == item.id ? rereadJob!.delimiter : Self.delimiterIndex(item) }
+    public func header(_ item: Item) -> Bool { rereadJob?.id == item.id ? rereadJob!.header : item.header }
 
     // MARK: - The selected file
 
@@ -385,12 +530,16 @@ public struct AddDatasetSession {
         items[i].conversion = nil
         items[i].error = nil
         position = 0
-        convertRun += 1
-        return ConvertJob(run: convertRun, id: items[i].id, table: items[i].table, mapping: items[i].mapping)
+        items[i].converting?.cancel()
+        let cancel = Cancellation()
+        items[i].converting = cancel
+        items[i].convertRun = RunNumber.next()
+        return ConvertJob(run: items[i].convertRun, id: items[i].id, table: items[i].table, mapping: items[i].mapping, cancellation: cancel)
     }
 
     public mutating func finish(_ job: ConvertJob, _ result: (conversion: SourceConversion?, error: String?)) {
-        guard job.run == convertRun, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
+        guard let i = items.firstIndex(where: { $0.id == job.id }), items[i].convertRun == job.run else { return }
+        items[i].converting = nil
         items[i].conversion = result.conversion
         items[i].error = result.error
     }
@@ -475,10 +624,11 @@ public struct AddDatasetSession {
     public mutating func next() { position = max(0, min(examples.count - 1, position + 1)) }
 
     /// Every file has at least one conversation.
-    public var ready: Bool { !items.isEmpty && items.allSatisfy { ($0.conversion?.examples.count ?? 0) > 0 } && !loading }
+    public var ready: Bool { !items.isEmpty && items.allSatisfy { ($0.conversion?.examples.count ?? 0) > 0 } && !loading && !rereading }
 
     public var mapReason: String {
         if items.isEmpty { return "Add a file first." }
+        if rereading || items.contains(where: { $0.conversion == nil && $0.error == nil }) { return "Reading…" }
         if let blocked = items.first(where: { ($0.conversion?.examples.count ?? 0) == 0 }) { return "\(blocked.table.file) has no conversations yet. Check its mapping." }
         return ""
     }
@@ -530,7 +680,7 @@ public struct AddDatasetSession {
 
     /// Moves to the check step and hands out the first check.
     public mutating func startCheck() -> CheckJob {
-        if tokens != nil && items.contains(where: { ($0.conversion?.examples ?? []).contains { tokenCounts[$0] == nil } }) {
+        if tokens != nil && items.contains(where: { item in item.conversion.map { !countedConversions.contains($0.id) } ?? false }) {
             tokens = nil
             tokenCounts = [:]
             showTokens()
@@ -544,29 +694,33 @@ public struct AddDatasetSession {
     public mutating func back() { stage = .mapping }
 
     public mutating func recheck() -> CheckJob {
-        checkRun += 1
+        checkWork?.cancel()
+        let cancel = Cancellation()
+        checkWork = cancel
+        checkRun = RunNumber.next()
         checking = true
         saveError = nil
         let own = heldOutItem
-        var all = items.filter { $0.id != own?.id }.flatMap { $0.conversion?.examples ?? [] }
-        var held = own.map { $0.conversion?.examples ?? [] }
-        if tokens != nil && leaveLong {
-            let limit = tokenLimit, before = all.count + (held?.count ?? 0)
-            let counts = tokenCounts
-            let long = { (x: Example) in (counts[x] ?? 0) > limit }
-            all.removeAll(where: long)
-            held?.removeAll(where: long)
-            longLeftOut = TokenLimit(limit: limit, leftOut: before - all.count - (held?.count ?? 0), tokenizer: tokenizerName)
-        } else { longLeftOut = nil }
-        return CheckJob(run: checkRun, examples: all, heldOut: held, heldOutFile: own?.table.file, heldOutID: own?.id, options: options)
+        return CheckJob(run: checkRun, files: items.filter { $0.id != own?.id }.map { $0.conversion?.examples ?? [] }, heldOut: own.map { $0.conversion?.examples ?? [] },
+                        heldOutFile: own?.table.file, heldOutID: own?.id, options: options,
+                        long: tokens != nil && leaveLong ? (tokenLimit, tokenCounts, tokenizerName) : nil, cancellation: cancel)
     }
 
-    public mutating func finish(_ job: CheckJob, _ result: CheckReport) {
+    public mutating func finish(_ job: CheckJob, _ result: Result<CheckReport, Error>) {
         guard job.run == checkRun else { return }
-        report = result
-        checkedHeldOutFile = job.heldOutFile
-        checkedHeldOutID = job.heldOutID
         checking = false
+        checkWork = nil
+        switch result {
+        case let .success(checked):
+            report = checked
+            longLeftOut = checked.longLeftOut
+            checkedHeldOutFile = job.heldOutFile
+            checkedHeldOutID = job.heldOutID
+        case let .failure(error):
+            report = nil
+            longLeftOut = nil
+            saveError = Self.describe(error)
+        }
     }
 
     public mutating func choosePreset(_ size: Int) -> CheckJob {
@@ -630,22 +784,38 @@ public struct AddDatasetSession {
     }
 
     public var blocker: String? { report.flatMap { DatasetSources.blocker($0) } }
-    public var canSave: Bool { !checking && report != nil && blocker == nil }
-    public var saveReason: String { checking ? "Checking…" : saveError ?? blocker ?? "" }
+    public var canSave: Bool { !checking && !saving && report != nil && blocker == nil }
+    public var saveReason: String { checking ? "Checking…" : saving ? "Saving…" : saveError ?? blocker ?? "" }
 
-    /// Saves the checked conversations as a dataset. A failure is kept as the reason shown beside Save.
-    public mutating func save(root: URL = Store.root) -> Dataset? {
-        guard let report, !checking else { return nil }
-        do {
-            let sources = items.map { (table: $0.table, mapping: $0.mapping, conversion: $0.conversion ?? SourceConversion(examples: [], removed: [], conversations: 0)) }
-            let dataset = try DatasetSources.save(root: root, name: name, sources: sources, options: options, report: report, tokens: longLeftOut,
-                                                  heldOutFile: report.ownHeldOut == nil ? nil : checkedHeldOutFile)
-            saveError = nil
-            return dataset
-        } catch {
-            saveError = Self.describe(error)
+    /// Hands out the save. Nothing on the check step may change until it is done.
+    public mutating func startSave(root: URL = Store.root) -> SaveJob? {
+        guard let report, !checking, !saving else { return nil }
+        let sources = items.map { (table: $0.table, mapping: $0.mapping, conversion: $0.conversion ?? SourceConversion(examples: [], removed: [], conversations: 0)) }
+        let job = SaveJob(run: RunNumber.next(), root: root, name: name, heldOutFile: report.ownHeldOut == nil ? nil : checkedHeldOutFile, sources: sources, options: options,
+                          report: report, tokens: longLeftOut)
+        saveJob = job
+        return job
+    }
+
+    /// True while this is the save the session waits for.
+    public func isCurrent(_ job: SaveJob) -> Bool { job.run == saveJob?.run }
+
+    /// The saved dataset. A failure is kept as the reason shown beside Save.
+    public mutating func finish(_ job: SaveJob, _ result: Result<Dataset, Error>) -> Dataset? {
+        let current = isCurrent(job)
+        if current { saveJob = nil; saveError = nil }
+        switch result {
+        case let .success(dataset): return dataset
+        case let .failure(error):
+            if current { saveError = Self.describe(error) }
             return nil
         }
+    }
+
+    /// Saves in one step, for work that is already off the main thread.
+    public mutating func save(root: URL = Store.root) -> Dataset? {
+        guard let job = startSave(root: root) else { return nil }
+        return finish(job, job.perform())
     }
 
     // MARK: - Length in tokens
@@ -657,12 +827,21 @@ public struct AddDatasetSession {
     /// Count-Tokens.py over every conversation, run off the main thread.
     public struct TokenJob: Sendable {
         public let run: Int
-        let examples: [Example]
+        let files: [[Example]]
+        let conversions: Set<UUID>
         let python: String
         let baseModel: String
         let cancellation = Cancellation()
+        /// Each conversation's count, gathered while counting so that finishing does no work.
+        final class Table: @unchecked Sendable { var counts: [Example: Int] = [:] }
+        let table = Table()
         public func perform() -> Result<TokenLengths, Error> {
-            Result { try DatasetTokens.count(python: python, baseModel: baseModel, examples: examples, cancel: cancellation) }
+            Result { () throws -> TokenLengths in
+                let examples = files.flatMap { $0 }
+                let lengths = try DatasetTokens.count(python: python, baseModel: baseModel, examples: examples, cancel: cancellation)
+                for (i, example) in examples.enumerated() { table.counts[example] = lengths.counts[i] }
+                return lengths
+            }
         }
         public func cancel() { cancellation.cancel() }
     }
@@ -672,22 +851,24 @@ public struct AddDatasetSession {
 
     /// Counts tokens with Training lab's base model and Python. Nil when there is nothing to count or a count is running.
     public mutating func countTokens(python: String, baseModel: String) -> TokenJob? {
-        let all = items.flatMap { $0.conversion?.examples ?? [] }
-        guard !all.isEmpty, !countingTokens else { return nil }
-        tokenRun += 1
+        guard total > 0, !countingTokens else { return nil }
+        tokenRun = RunNumber.next()
         countingTokens = true
-        tokenStats = "Counting tokens for \(n(all.count)) conversations…"
-        return TokenJob(run: tokenRun, examples: all, python: python, baseModel: baseModel)
+        tokenStats = "Counting tokens for \(n(total)) conversations…"
+        let job = TokenJob(run: tokenRun, files: items.map { $0.conversion?.examples ?? [] }, conversions: Set(items.compactMap { $0.conversion?.id }), python: python, baseModel: baseModel)
+        tokenWork = job.cancellation
+        return job
     }
 
     /// A finished count shows its chart and checks again, leaving out what is too long.
     public mutating func finish(_ job: TokenJob, _ result: Result<TokenLengths, Error>) -> CheckJob? {
         guard job.run == tokenRun else { return nil }
         countingTokens = false
+        tokenWork = nil
         switch result {
         case let .success(counted):
-            tokenCounts = [:]
-            for (i, example) in job.examples.enumerated() { tokenCounts[example] = counted.counts[i] }
+            tokenCounts = job.table.counts
+            countedConversions = job.conversions
             tokens = counted
             tokenizerName = DatasetTokens.tokenizerName(job.baseModel)
             showTokens()

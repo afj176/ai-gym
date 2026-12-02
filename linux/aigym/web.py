@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
+from . import capacity
+
 USER_AGENT = "AiGym/1.2"
 MAX_REDIRECTS = 6
 MAX_JSON_BYTES = 32 * 1024 * 1024
@@ -148,4 +150,6 @@ def problem(error: BaseException, site: str) -> str:
         return "Stopped."
     if isinstance(error, (socket.gaierror, ssl.SSLError, TimeoutError, ConnectionError, http.client.HTTPException)):
         return f"Could not reach {site}. Check the internet connection and try again."
+    if isinstance(error, MemoryError):
+        return capacity.explain(error)
     return str(error) or f"{site} could not be read."

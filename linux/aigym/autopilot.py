@@ -101,7 +101,7 @@ def import_split(client: hub.HubClient, root: str | Path, dataset_id: str, split
     """Downloads one split, maps it with what detection suggests, checks it, keeps up to `keep` conversations and saves
     a new dataset. Refuses when the columns are not recognised, so nothing is saved on a guess."""
     if not 2 <= keep <= datasets.MAX_EXAMPLES:
-        raise ValueError("Keep between 2 and 50,000 conversations.")
+        raise ValueError(f"Keep between 2 and {datasets.MAX_EXAMPLES:,} conversations.")
     found = client.review(hub.repo(sources.trim(dataset_id)))
     if found.gated:
         raise SetupRequired(f"{found.id} is gated. Add it yourself from Datasets after accepting its terms.")
@@ -131,10 +131,10 @@ def import_split(client: hub.HubClient, root: str | Path, dataset_id: str, split
     if not sure:
         raise SetupRequired(f"The columns of {found.id} were not recognised ({', '.join(table.columns[:8])}). "
                             "Add it from Datasets and map the columns yourself.")
-    conversion = sources.convert(table, mapping)
+    conversion = sources.convert(table, mapping, cancel)
     web.stop_if(cancel)
     options = sources.CheckOptions(keep)
-    report = sources.check(conversion.examples, options)
+    report = sources.check(conversion.examples, options, cancel=cancel)
     reason = sources.blocker(report)
     if reason is not None:
         raise SetupRequired(reason)

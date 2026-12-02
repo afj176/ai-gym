@@ -14,7 +14,7 @@ from typing import Callable
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-from .. import autopilot, datasets, hub, hubtoken, kaggle, models, sources, store, tokens, training, web
+from .. import autopilot, capacity, datasets, hub, hubtoken, kaggle, models, sources, store, tokens, training, web
 from .. import python_runtime as pyrt
 from .common import (box, button, card, clear, dropdown, eyebrow, flow, heading, mono, muted, pill, row, run_async,
                      spacer, tint)
@@ -26,7 +26,8 @@ PRESETS = (("1K", 1000), ("5K", 5000), ("10K · default", 10000), ("25K", 25000)
 FILE_PATTERNS = ("*.jsonl", "*.ndjson", "*.json", "*.csv", "*.tsv", "*.parquet")
 
 
-@dataclass
+# Items are compared by identity: comparing two large tables row by row would be slow, and two files may hold the same rows.
+@dataclass(eq=False)
 class SourceItem:
     table: sources.SourceTable
     columns: list
@@ -36,6 +37,7 @@ class SourceItem:
     header: bool = True
     conversion: sources.SourceConversion | None = None
     error: str | None = None
+    converting: threading.Event | None = None  # set to stop the conversion now running
 
 
 class TwoPane(Gtk.Widget):
@@ -144,15 +146,14 @@ def single_line(text: str, chars: int) -> Gtk.Label:
     return label
 
 
-def item_from(table: sources.SourceTable, header: bool = True, convert: bool = True) -> SourceItem:
+def item_from(table: sources.SourceTable, header: bool = True, cancel: web.Cancel = None) -> SourceItem:
     columns = sources.profile(table)
     mapping, why, sure = sources.detect(table, columns)
     conversion = None
-    if convert:
-        try:
-            conversion = sources.convert(table, mapping)
-        except datasets.DatasetError:
-            pass
+    try:
+        conversion = sources.convert(table, mapping, cancel)
+    except datasets.DatasetError:
+        pass
     return SourceItem(table, columns, mapping, why, sure, header, conversion)
 
 
@@ -203,9 +204,9 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
           closed: Callable[[], None]) -> SimpleNamespace:
     """The Add dataset view. saved(dataset) runs after a save, closed() when the view is left with Cancel."""
     items: list[SourceItem] = []
-    state = {"current": None, "report": None, "position": 0, "convert_run": 0, "check_run": 0, "keep": sources.DEFAULT_KEEP,
+    state = {"current": None, "report": None, "position": 0, "keep": sources.DEFAULT_KEEP,
              "own_split": False, "held_item": None, "held_file_name": None,
-             "loading": False, "building": False, "checking": False, "saving": False, "mode": "files"}
+             "loading": False, "rereading": set(), "building": False, "checking": False, "saving": False, "mode": "files"}
     timers: dict[str, int] = {}
 
     def later(key: str, fn: Callable[[], None], ms: int = 350) -> None:
@@ -328,7 +329,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
     preset_buttons: list[tuple[Gtk.ToggleButton, int]] = []
     for label, size in PRESETS:
         toggle = Gtk.ToggleButton(label=label)
-        toggle.set_tooltip_text("Keep all, up to 50,000" if size == datasets.MAX_EXAMPLES else f"Keep {size:,}")
+        toggle.set_tooltip_text(f"Keep all, up to {datasets.MAX_EXAMPLES:,}" if size == datasets.MAX_EXAMPLES else f"Keep {size:,}")
         preset_buttons.append((toggle, size))
         presets.append(toggle)
     exact = Gtk.SpinButton.new_with_range(2, datasets.MAX_EXAMPLES, 500)
@@ -542,7 +543,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         return field(title, widget)
 
     def rule_editor(title: str, hint: str, rule: sources.SourceRule | None, changed: Callable[[sources.SourceRule | None], None]) -> Gtk.Box:
-        names = column_names()
+        names, owner = column_names(), state["current"]
         column = dropdown(["None"] + names)
         column.set_hexpand(False)
         column.set_size_request(220, -1)
@@ -561,7 +562,8 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
             value.set_sensitive(chosen and op.get_selected() < 4)
 
         def push() -> None:
-            if state["building"]:
+            # A pause in typing may end after another file was selected.
+            if state["building"] or state["current"] is not owner:
                 return
             sensitivity()
             chosen = column.get_selected() > 0
@@ -622,35 +624,40 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         files.set_visible(not empty)
         file_buttons.set_visible(not empty)
         ready = bool(items) and all(x.conversion is not None and x.conversion.examples for x in items)
-        to_check.set_sensitive(ready and not state["loading"])
+        reading = state["loading"] or bool(state["rereading"])
+        to_check.set_sensitive(ready and not reading)
         blocked = next((x for x in items if x.conversion is None or not x.conversion.examples), None)
-        map_reason.set_text("Reading files…" if state["loading"] else "Add a file first." if empty
+        map_reason.set_text("Reading files…" if reading else "Add a file first." if empty
+                            else "Reading…" if any(x.conversion is None and x.error is None for x in items)
                             else f"{blocked.table.file} has no conversations yet. Check its mapping." if blocked else "")
 
-    def reconvert() -> None:
-        item = state["current"]
+    def stop_converting(item: SourceItem) -> None:
+        if item.converting is not None:
+            item.converting.set()
+            item.converting = None
+
+    def reconvert(item: SourceItem | None = None) -> None:
+        item = item or state["current"]
         if item is None:
             return
-        state["convert_run"] += 1
-        run = state["convert_run"]
+        # A newer choice for the same file stops the older work. Another file's conversion goes on.
+        stop_converting(item)
+        stop = item.converting = threading.Event()
         item.conversion = None
         item.error = None
         table, mapping = item.table, item.mapping
+        update_actions()
 
-        def done(conversion) -> None:
-            if run != state["convert_run"]:
+        def settle(conversion, error: str | None) -> None:
+            if item.converting is not stop:
                 return
-            item.conversion = conversion
-            refresh_files()
-            show_result()
-
-        def failed(error) -> None:
-            if run != state["convert_run"]:
-                return
-            item.error = str(error)
-            refresh_files()
-            show_result()
-        run_async(lambda: sources.convert(table, mapping), done, failed)
+            item.converting = None
+            item.conversion, item.error = conversion, error
+            if item in items:
+                refresh_files()
+                show_result()
+        run_async(lambda: sources.convert(table, mapping, stop), lambda conversion: settle(conversion, None),
+                  lambda error: settle(None, capacity.explain(error)))
 
     def change(edit: Callable[[sources.SourceMapping], sources.SourceMapping], rebuild: bool = False) -> None:
         current = state["current"]
@@ -833,7 +840,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         else:
             refresh_files()
         show_preview()
-        if item is not None and item.conversion is None and item.error is None:
+        if item is not None and item.conversion is None and item.error is None and item.converting is None:
             reconvert()
 
     def open_paths(paths: list[str]) -> None:
@@ -848,18 +855,24 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         if not fresh:
             return
         state["loading"] = True
+        alive, stop = begin("files")
         update_actions()
 
         def work():
             found = []
             for path in fresh:
                 try:
-                    found.append((path, item_from(sources.read_file(path)), None))
-                except (OSError, ValueError, MemoryError) as error:
-                    found.append((path, None, error))
+                    found.append((path, item_from(sources.read_file(path, stop), cancel=stop), None))
+                except web.Cancelled:
+                    raise
+                except Exception as error:  # noqa: BLE001 - one file that cannot be read never hides the others
+                    found.append((path, None, capacity.explain(error)))
             return found
 
         def done(found) -> None:
+            # The view may have been left while the files were read.
+            if not alive():
+                return
             state["loading"] = False
             last = None
             for path, item, error in found:
@@ -868,15 +881,23 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
                 else:
                     items.append(item)
                     last = item
+                    warn_if_cut(item)
             if not name.get_text() and items:
                 name.set_text(Path(items[0].table.file).stem)
             select(last or state["current"] or (items[0] if items else None))
 
         def failed(error) -> None:
+            if not alive():
+                return
             state["loading"] = False
-            notify(str(error), "error")
+            notify(capacity.explain(error), "error")
             update_actions()
         run_async(work, done, failed)
+
+    def warn_if_cut(item: SourceItem) -> None:
+        if item.table.truncated:
+            notify(f"{item.table.file} is too large to read whole. AI Gym read its first {len(item.table.rows):,} rows; "
+                   "the rest are not included. Split the file to use all of it.", "warn")
 
     def options() -> sources.CheckOptions:
         text = seed.get_text().strip()
@@ -909,17 +930,18 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         state["building"] = False
 
     # Token counts belong to the conversations they were counted for (by identity, as Windows keys them).
-    token_state = {"lengths": None, "counts": {}, "tokenizer": "", "left_out": None}
+    token_state = {"lengths": None, "counts": {}, "of": [], "bins": [], "tokenizer": "", "left_out": None}
 
     def token_limit() -> int:
         return tokens.TRAINING_LENGTHS[min(max(0, token_length.get_selected()), len(tokens.TRAINING_LENGTHS) - 1)]
 
-    def token_count(example) -> int | None:
-        found = token_state["counts"].get(id(example))
-        return found[1] if found is not None and found[0] is example else None
+    def counted_for(conversions: list, examples: list, lengths: tokens.TokenLengths, tokenizer: str) -> dict:
+        """Built on a worker: the counts by conversation, for as long as these conversions are the ones shown."""
+        return {"lengths": lengths, "counts": {id(x): (x, n) for x, n in zip(examples, lengths.counts)}, "of": conversions,
+                "bins": lengths.histogram(24), "tokenizer": tokenizer, "left_out": None}
 
     def forget_tokens() -> None:
-        token_state.update(lengths=None, counts={}, left_out=None)
+        token_state.update(lengths=None, counts={}, of=[], bins=[], left_out=None)
         show_tokens()
 
     def draw_tokens(_area, cr, width: int, height: int) -> None:
@@ -927,7 +949,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         if lengths is None:
             return
         colors = window.theme.colors if getattr(window, "theme", None) is not None else {"accent": "#3b82f6", "heldOut": "#d97706"}
-        bins = lengths.histogram(24)
+        bins = token_state["bins"]
         peak = max(1, max(bins))
         bin_width = max(1, lengths.longest) / 24
         gap = 3
@@ -975,75 +997,93 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         return base, python or models.python_runtime() or ""
 
     def count_clicked() -> None:
-        examples = [x for item in items for x in (item.conversion.examples if item.conversion else [])]
-        if not examples:
+        conversions = [item.conversion for item in items if item.conversion]
+        total = total_converted()
+        if not total:
             return
         base, python = training_choice()
+        alive, stop = begin("tokens")
         count_tokens.set_sensitive(False)
         token_spinner.set_visible(True)
         token_spinner.start()
-        token_stats.set_text(f"Counting tokens for {len(examples):,} conversations…")
+        token_stats.set_text(f"Counting tokens for {total:,} conversations…")
 
         def finish() -> None:
             count_tokens.set_sensitive(True)
             token_spinner.stop()
             token_spinner.set_visible(False)
 
-        def done(counted: tokens.TokenLengths) -> None:
+        def work() -> dict:
+            examples = [x for conversion in conversions for x in conversion.examples]
+            counted = tokens.count(python, training.runtime_dir() / "Count-Tokens.py", base, examples, stop)
+            return counted_for(conversions, examples, counted, Path(base.rstrip("/")).name)
+
+        def done(counted: dict) -> None:
             finish()
-            token_state.update(lengths=counted, counts={id(x): (x, n) for x, n in zip(examples, counted.counts)},
-                               tokenizer=Path(base.rstrip("/")).name)
+            if not alive():
+                return
+            token_state.update(counted)
             show_tokens()
-            recheck()
+            if state["checking"]:
+                recheck()
 
         def failed(error) -> None:
             finish()
-            token_stats.set_text(str(error))
-        run_async(lambda: tokens.count(python, training.runtime_dir() / "Count-Tokens.py", base, examples), done, failed)
+            if alive():
+                token_stats.set_text(capacity.explain(error))
+        run_async(work, done, failed)
 
     def show_token_counts(counts: list[int], tokenizer: str) -> None:
         """Token counts given for the current conversations, in order (for screenshots, without a tokenizer)."""
-        examples = [x for item in items for x in (item.conversion.examples if item.conversion else [])]
+        conversions = [item.conversion for item in items if item.conversion]
+        examples = [x for conversion in conversions for x in conversion.examples]
         counted = tokens.TokenLengths(tuple(counts[i % len(counts)] for i in range(len(examples))))
-        token_state.update(lengths=counted, counts={id(x): (x, n) for x, n in zip(examples, counted.counts)}, tokenizer=tokenizer)
+        token_state.update(counted_for(conversions, examples, counted, tokenizer))
         show_tokens()
         recheck()
 
     token_bars.set_draw_func(draw_tokens)
 
     def recheck() -> None:
-        state["check_run"] += 1
-        run = state["check_run"]
+        # A newer choice stops the older check.
+        alive, stop = begin("check")
+        state["report"] = None
         own = state["held_item"] if state["own_split"] and state["held_item"] is not None and len(items) >= 2 else None
-        examples = [x for item in items if item is not own for x in (item.conversion.examples if item.conversion else [])]
-        held_conversations = list(own.conversion.examples) if own is not None and own.conversion else None
-        limit, long_left_out = token_limit(), 0
-        if token_state["lengths"] is not None and leave_long.get_active():
-            def fits(example) -> bool:
-                return (counted := token_count(example)) is None or counted <= limit
-            kept = [x for x in examples if fits(x)]
-            long_left_out = len(examples) - len(kept)
-            examples = kept
-            if held_conversations is not None:
-                kept = [x for x in held_conversations if fits(x)]
-                long_left_out += len(held_conversations) - len(kept)
-                held_conversations = kept
-            token_state["left_out"] = (limit, long_left_out, token_state["tokenizer"])
-        else:
-            token_state["left_out"] = None
-        dropped = token_state["left_out"]
+        training_side = [item.conversion.examples for item in items if item is not own and item.conversion]
+        held_side = own.conversion.examples if own is not None and own.conversion else None
+        limit = token_limit()
+        counts = token_state["counts"] if token_state["lengths"] is not None and leave_long.get_active() else None
+        tokenizer = token_state["tokenizer"]
         state["held_file_name"] = own.table.file if own is not None else None
         chosen = options()
         save.set_sensitive(False)
         save_reason.set_text("Checking…")
 
-        def failed(error) -> None:
-            if run == state["check_run"]:
-                save_reason.set_text(str(error))
+        def work() -> tuple[sources.CheckReport, tuple[int, int, str] | None]:
+            examples = training_side[0] if len(training_side) == 1 else [x for side in training_side for x in side]
+            held_conversations = held_side
+            if counts is None:
+                return sources.check(examples, chosen, held_conversations, stop), None
 
-        def done(result: sources.CheckReport) -> None:
-            if run != state["check_run"]:
+            def fits(example) -> bool:
+                counted = counts.get(id(example))
+                return counted is None or counted[0] is not example or counted[1] <= limit
+            before = len(examples) + len(held_conversations or ())
+            examples = [x for x in examples if fits(x)]
+            if held_conversations is not None:
+                held_conversations = [x for x in held_conversations if fits(x)]
+            left = before - len(examples) - len(held_conversations or ())
+            return sources.check(examples, chosen, held_conversations, stop), (limit, left, tokenizer)
+
+        def failed(error) -> None:
+            if alive():
+                save_reason.set_text(capacity.explain(error))
+
+        def done(checked) -> None:
+            if not alive():
                 return
+            result, dropped = checked
+            token_state["left_out"] = dropped
             state["report"] = result
             keep = state["keep"]
             clear(check_rows)
@@ -1089,7 +1129,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
             reason = sources.blocker(result)
             save.set_sensitive(reason is None and not state["saving"])
             save_reason.set_text(reason or "")
-        run_async(lambda: sources.check(examples, chosen, held_conversations), done, failed)
+        run_async(work, done, failed)
 
     def total_converted() -> int:
         return sum(len(x.conversion.examples) for x in items if x.conversion)
@@ -1106,13 +1146,14 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         state["building"] = False
 
     def stage(check: bool) -> None:
-        if check and token_state["lengths"] is not None and any(token_count(x) is None for item in items
-                                                                  for x in (item.conversion.examples if item.conversion else [])):
+        if check and token_state["lengths"] is not None and any(not any(item.conversion is x for x in token_state["of"])
+                                                                  for item in items if item.conversion):
             forget_tokens()
             token_stats.set_text("The mapping changed since tokens were counted. Count them again.")
         state["checking"] = check
         layout()
         if not check:
+            stop_work("check")
             return
         set_exact(min(state["keep"], max(2, total_converted())))
         show_presets()
@@ -1123,8 +1164,10 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         forget_tokens()
         token_stats.set_text("Training stops on a conversation longer than its training length instead of cutting it short. "
                              "Count tokens to see which ones would.")
+        for item in items:
+            stop_converting(item)
         items.clear()
-        state.update(current=None, report=None, keep=sources.DEFAULT_KEEP, own_split=False, held_item=None, held_file_name=None)
+        state.update(loading=False, rereading=set(), current=None, report=None, keep=sources.DEFAULT_KEEP, own_split=False, held_item=None, held_file_name=None)
         name.set_text("")
         seed.set_text("42")
         state["building"] = True
@@ -1141,16 +1184,44 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
             return
         mark = DELIMITERS[min(delimiter.get_selected(), len(DELIMITERS) - 1)][1]
         first = header.get_active()
+        # Reading a large file again takes a while, so a newer choice stops the older one.
+        alive, stop = begin(f"reread {id(item)}")
+        state["rereading"].add(item)
+        update_actions()
+
+        def work() -> SourceItem:
+            # A downloaded file keeps its name and where it came from when it is read again.
+            table = sources.read_delimited(item.table.path, mark, first, stop)
+            return item_from(replace(table, label=item.table.label, origin=item.table.origin), first, stop)
 
         def done(replacement: SourceItem) -> None:
-            if item not in items:
+            if not alive():
                 return
-            items[items.index(item)] = replacement
-            select(replacement)
+            state["rereading"].discard(item)
+            # The file may have been removed, or the view closed, while it was being read.
+            if item in items:
+                stop_converting(item)
+                items[items.index(item)] = replacement
+                if state["held_item"] is item:
+                    state["held_item"] = replacement
+                if state["current"] is item:
+                    select(replacement)
+                else:
+                    refresh_files()
+                    if replacement.conversion is None:
+                        reconvert(replacement)
+            update_actions()
 
-        # A downloaded file keeps its name and where it came from when it is read again.
-        run_async(lambda: item_from(replace(sources.read_delimited(item.table.path, mark, first), label=item.table.label, origin=item.table.origin),
-                                    first, convert=False), done, lambda error: notify(str(error), "error"))
+        def failed(error) -> None:
+            if not alive():
+                return
+            state["rereading"].discard(item)
+            notify(capacity.explain(error), "error")
+            # The controls go back to how the file was read.
+            if state["current"] is item:
+                show_preview()
+            update_actions()
+        run_async(work, done, failed)
 
     # ---- Hugging Face and Kaggle. Network work runs on a thread; a newer request makes an older answer stale.
     runs: dict[str, int] = {}
@@ -1199,12 +1270,12 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
     def add_item(item: SourceItem, default_name: str, note: str | None) -> None:
         # Reading the same source again replaces it rather than adding it twice.
         for old in [x for x in items if x.table.origin == item.table.origin]:
-            items.remove(old)
+            drop(old)
         items.append(item)
         if not name.get_text():
             name.set_text(default_name)
         if note:
-            notify(note, "info")
+            notify(note, "warn" if item.table.truncated else "info")
         state["mode"] = "files"
         layout()
         select(item)
@@ -1375,7 +1446,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
             download = client.download(review, split, root, progress, event)
             on_main_if(alive, lambda: (hub_progress.set_text("Reading the rows…"), hub_note.set_text("Reading the rows…")))
             table = sources.read_parts(download.paths, hub.label(review, split), hub.origin(review, split), event)
-            return download, item_from(table)
+            return download, item_from(table, cancel=event)
 
         def done(result) -> None:
             if not alive():
@@ -1519,7 +1590,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
             if alive():
                 finish()
                 kaggle_note.set_text("Download stopped." if isinstance(error, web.Cancelled) else web.problem(error, "Kaggle"))
-        run_async(lambda: item_from(kaggle.read(client.download(dataset, file, root, progress, event), dataset, file)), done, failed)
+        run_async(lambda: item_from(kaggle.read(client.download(dataset, file, root, progress, event), dataset, file, event), cancel=event), done, failed)
 
     def pick_files() -> None:
         dialog = Gtk.FileDialog(title="Add files to this dataset")
@@ -1547,18 +1618,25 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         bundle = [(x.table, x.mapping, x.conversion) for x in items]
         title = name.get_text()
         state["saving"] = True
-        save.set_sensitive(False)
+        check_stage.set_sensitive(False)
         save_reason.set_text("Saving…")
+        alive, _ = begin("save")
+
+        def settle() -> None:
+            state["saving"] = False
+            check_stage.set_sensitive(True)
 
         def done(dataset: datasets.Dataset) -> None:
-            state["saving"] = False
-            reset()
+            settle()
+            # The view may have been reset, and even be adding something else, while the dataset was saved.
+            if alive():
+                reset()
             saved(dataset)
 
         def failed(error) -> None:
-            state["saving"] = False
+            settle()
             save.set_sensitive(sources.blocker(result) is None)
-            save_reason.set_text(str(error))
+            save_reason.set_text(capacity.explain(error))
         held_name, long_left_out = state["held_file_name"], token_state["left_out"]
         run_async(lambda: sources.save(store.root(), title, bundle, chosen, result, held_name, long_left_out), done, failed)
 
@@ -1566,10 +1644,17 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
         if not state["building"] and entry is not None and entry.item is not state["current"]:
             select(entry.item, from_list=True)
 
+    def drop(item: SourceItem) -> None:
+        """Takes a file off the list, with whatever is still being done for it."""
+        stop_converting(item)
+        stop_work(f"reread {id(item)}")
+        state["rereading"].discard(item)
+        items.remove(item)
+
     def remove_current() -> None:
         current = state["current"]
         if current is not None:
-            items.remove(current)
+            drop(current)
             select(items[0] if items else None)
 
     def shape_clicked(key: str) -> None:
@@ -1685,7 +1770,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
 
     def show_autopilot(shown) -> None:
         """Autopilot: show on these screens what an approved Agent lab step just did, as if it had been typed and clicked here."""
-        stop_work()
+        stop_work("hub-search", "hub-open", "hub-rows", "hub-read", "kaggle-search", "kaggle-open", "kaggle-get")
         state["checking"] = False
         state["mode"] = "hub"
         layout()
@@ -1760,6 +1845,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
     return SimpleNamespace(view=view, open=open_paths, reset=reset, drop_highlight=drop_highlight, drop_zone=drop_zone, check=lambda: stage(True), map_card=map_card,
                            result_card=result_card, size_card=size_card, busy=lambda: state["loading"],
                            source=show_source, use_clients=use_clients, hub_review_card=hub_review_card, kaggle_detail=kaggle_detail,
-                           split_card=split_card, choose_own_split=lambda: split_clicked(True), token_card=token_card,
+                           items=items, state=state, files=files, map_tiles=shape_tiles, delimiter=delimiter, header=header, remove_current=remove_current, save=save, save_reason=save_reason,
+                           to_check=to_check, name=name, split_card=split_card, choose_own_split=lambda: split_clicked(True), token_card=token_card,
                            count_tokens=count_clicked, show_token_counts=show_token_counts,
                            autopilot=show_autopilot, hub_results=hub_results_host)

@@ -141,7 +141,7 @@ public static partial class DatasetEnrich
         }).ToArray();
         if (added.Length == 0) throw new InvalidDataException("No rewrites are marked to keep.");
         GymExample[] rows = [.. data.Examples, .. added];
-        if (rows.Length > GymDatasets.MaxExamples) throw new InvalidDataException("The result would hold more than 50,000 conversations. Keep fewer rewrites.");
+        if (rows.Length > GymDatasets.MaxExamples) throw new InvalidDataException("The result would hold more than 1,000,000 conversations. Keep fewer rewrites.");
         name = name.Trim();
         if (name.Length is 0 or > 120 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new InvalidDataException("Give the dataset a name of up to 120 characters without \\ / : * ? \" < > |.");
         // New rows keep their seed's entity, so a held-out list of the user's own still holds.

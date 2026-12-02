@@ -403,10 +403,195 @@ def run_window_checks(app, Adw, GLib, Gtk, common, shell) -> None:
     except ValueError as error:
         refused = str(error) == "Repair appearance.json before changing appearance."
     check(refused and (ROOT / "appearance.json").read_bytes() == before, "an unreadable appearance.json refuses changes and placement and stays as it is")
+    add_dataset_checks(window, GLib)
     other = shell.MainWindow(app, common.Theme())
     check(other.status.get_text().startswith("Appearance could not be read: "), "the status bar says the appearance could not be read")
     other.destroy()
     window.destroy()
+
+
+def add_dataset_checks(window, GLib) -> None:
+    """Reading, converting, checking and saving run off the main loop; what they were for may be gone when they end."""
+    from aigym import datasets, sources
+    from aigym.ui import datasets_page
+
+    add = window.add_dataset
+    root = ROOT / "added"
+    root.mkdir()
+    said: list[str] = []
+    show, datasets_page.Notice.show = datasets_page.Notice.show, lambda self, text, tone="info": said.append(f"{tone}: {text}")
+
+    def csv(name: str, rows: int = 6) -> str:
+        (root / name).write_text("prompt,response\n" + "".join(f"{name} {i},answer {i}\n" for i in range(rows)), encoding="utf-8")
+        return str(root / name)
+
+    def settled() -> bool:
+        return (not add.state["loading"] and not add.state["rereading"]
+                and all(x.conversion is not None or x.error is not None for x in add.items))
+
+    def opened(*names: str) -> None:
+        add.reset()
+        window.demo["Datasets add"]([csv(n) for n in names])
+        pump_until(GLib, lambda: len(add.items) == len(names) and settled())
+
+    # Each re-read waits until it is let go, so the list can change under it.
+    gates: list[threading.Event] = []
+    ended: list[str] = []
+    real = sources.read_delimited
+
+    def slow(path, delimiter, header, cancel=None):
+        gate = threading.Event()
+        gates.append(gate)
+        gate.wait(20)
+        try:
+            return real(path, delimiter, header, cancel)
+        except BaseException as error:
+            ended.append(type(error).__name__)
+            raise
+
+    def waiting(count: int) -> None:
+        pump_until(GLib, lambda: len(gates) == count)
+
+    try:
+        sources.read_delimited = slow
+        opened("a.csv", "b.csv")
+        check([len(x.conversion.examples) for x in add.items] == [6, 6] and add.to_check.get_sensitive(), "two files open in the background")
+        add.header.set_active(False)
+        waiting(1)
+        check(not add.to_check.get_sensitive(), "a file being read again cannot be checked yet")
+        add.header.set_active(True)
+        waiting(2)
+        for gate in gates:
+            gate.set()
+        pump_until(GLib, settled)
+        pump(GLib)
+        check(ended == ["Cancelled"] and add.items[1].header is True and len(add.items[1].table.rows) == 6, "a newer header choice stops the older one, and wins")
+
+        gates.clear()
+        add.header.set_active(False)
+        waiting(1)
+        add.remove_current()
+        gates[0].set()
+        pump(GLib, 0.5)
+        check([x.table.file for x in add.items] == ["a.csv"] and add.state["current"] is add.items[0] and settled() and add.to_check.get_sensitive(),
+              "a file removed while it was read again stays removed")
+
+        gates.clear()
+        add.header.set_active(False)
+        waiting(1)
+        add.reset()
+        gates[0].set()
+        pump(GLib, 0.5)
+        check(not add.items and add.state["current"] is None and not add.state["rereading"], "a view closed while a file was read again stays empty")
+
+        gates.clear()
+        opened("a.csv", "b.csv")
+        add.state["held_item"] = add.items[1]
+        add.header.set_active(False)
+        waiting(1)
+        window_list = add.files
+        window_list.select_row(window_list.get_row_at_index(0))
+        gates[0].set()
+        pump_until(GLib, settled)
+        check(len(add.items[1].table.rows) == 7 and add.state["current"] is add.items[0] and add.state["held_item"] is add.items[1] and not add.items[1].header
+              and add.items[1].conversion is not None, "a file read again while another is shown is replaced in place, converted and still held out")
+
+        def no_memory(*_args, **_kwargs):
+            raise MemoryError()
+        sources.read_delimited = no_memory
+        said.clear()
+        add.header.set_active(False)
+        pump_until(GLib, lambda: bool(said))
+        pump(GLib)
+        check(said == ["error: This computer ran out of memory. Close other apps, stop a running model, or use a smaller file."] and add.header.get_active()
+              and settled(), "running out of memory while reading again is shown, and the choice goes back")
+    finally:
+        sources.read_delimited = real
+
+    # Files that arrive after the view was closed are not added; one that cannot be read never hides the others.
+    gate = threading.Event()
+    read, limit = sources.read_file, sources.MAX_ROWS
+    try:
+        sources.read_file = lambda *args: (gate.wait(20), read(*args))[1]
+        add.reset()
+        window.demo["Datasets add"]([csv("late.csv")])
+        pump(GLib)
+        add.reset()
+        gate.set()
+        pump(GLib, 0.5)
+        check(not add.items and not add.state["loading"], "files read for a view that was closed are not added")
+
+        def picky(path, cancel=None):
+            if "bad" in path:
+                raise MemoryError()
+            return read(path, cancel)
+        sources.read_file = picky
+        sources.MAX_ROWS = 4
+        said.clear()
+        window.demo["Datasets add"]([csv("bad.csv"), csv("good.csv")])
+        pump_until(GLib, lambda: bool(add.items))
+        check([x.table.file for x in add.items] == ["good.csv"] and said[0].startswith("error: bad.csv was not added. This computer ran out of memory")
+              and said[1].startswith("warn: good.csv is too large to read whole. AI Gym read its first 4 rows;"),
+              "a file that does not fit is reported beside the others, and one that was cut short says so")
+    finally:
+        sources.read_file, sources.MAX_ROWS = read, limit
+
+    # The check and the save, with a view that is left meanwhile.
+    real_check, real_save, real_convert = sources.check, sources.save, sources.convert
+    try:
+        opened("a.csv", "b.csv")
+        runs: list = []
+
+        def slow_check(examples, options, held=None, cancel=None):
+            runs.append(cancel)
+            if len(runs) == 1:
+                cancel.wait(20)
+            return real_check(examples, options, held, cancel)
+        sources.check = slow_check
+        add.check()
+        pump_until(GLib, lambda: len(runs) == 1)
+        check(not add.save.get_sensitive() and add.save_reason.get_text() == "Checking…", "nothing can be saved while the check runs")
+        add.choose_own_split()
+        pump_until(GLib, lambda: add.state["report"] is not None)
+        check(len(runs) == 2 and runs[0].is_set() and add.state["report"].own_held_out is not None and add.save.get_sensitive(), "a newer check stops the older one")
+
+        def broken(*_args, **_kwargs):
+            raise MemoryError()
+        sources.check = broken
+        add.choose_own_split()
+        pump_until(GLib, lambda: add.save_reason.get_text().startswith("This computer ran out of memory"))
+        check(not add.save.get_sensitive() and add.state["report"] is None, "a check that runs out of memory says so and saves nothing")
+        sources.check = real_check
+        add.choose_own_split()
+        pump_until(GLib, lambda: add.state["report"] is not None)
+
+        sources.save = broken
+        add.save.emit("clicked")
+        pump_until(GLib, lambda: add.save_reason.get_text().startswith("This computer ran out of memory"))
+        check(add.save.get_sensitive() and len(add.items) == 2, "a save that runs out of memory says so and can be tried again")
+        hold = threading.Event()
+        sources.save = lambda *args: (hold.wait(20), real_save(*args))[1]
+        add.save.emit("clicked")
+        pump(GLib)
+        check(not add.save.is_sensitive() and add.save_reason.get_text() == "Saving…", "saving leaves the window free and cannot be started twice")
+        add.reset()
+        hold.set()
+        pump_until(GLib, lambda: not add.state["saving"])
+        pump_until(GLib, lambda: any("Saved 1" in x or "Saved" in x for x in said))
+        check(len(datasets.load(store.root())[0]) >= 1 and not add.items, "a dataset saved after the view was left is still saved and shown")
+        sources.save = real_save
+
+        # A mapping changed while another file is converting leaves that one alone.
+        opened("a.csv", "b.csv")
+        sources.convert = broken
+        add.map_tiles[0].emit("clicked")
+        pump_until(GLib, lambda: add.items[1].error is not None)
+        check(add.items[1].error.startswith("This computer ran out of memory") and add.items[0].conversion is not None and not add.to_check.get_sensitive(),
+              "a conversion that runs out of memory says so on its own file")
+    finally:
+        sources.check, sources.save, sources.convert = real_check, real_save, real_convert
+        datasets_page.Notice.show = show
+    add.reset()
 
 
 def _controllers(widget) -> list:

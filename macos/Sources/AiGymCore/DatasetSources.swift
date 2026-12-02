@@ -7,16 +7,18 @@ import Foundation
 // MARK: - Cells
 
 /// One cell as System.Text.Json's JsonElement holds it. Numbers, lists and objects keep the text exactly as written.
-public indirect enum SourceValue {
+/// Only lists and objects are kept behind a pointer, so a plain cell costs its text and 16 bytes.
+public enum SourceValue {
     /// A cell the row does not have.
     case undefined
     case null
     case bool(Bool)
     case number(String)
     case string(String)
-    case array([SourceValue], raw: String)
+    /// `raw` is a piece of the line it was read from, not a copy.
+    indirect case array([SourceValue], raw: Substring)
     /// Every member, duplicates included, in file order.
-    case object([(String, SourceValue)], raw: String)
+    indirect case object([(String, SourceValue)], raw: Substring)
 
     public var items: [SourceValue]? { if case let .array(items, _) = self { return items }; return nil }
     public var isObject: Bool { if case .object = self { return true }; return false }
@@ -35,7 +37,8 @@ public indirect enum SourceValue {
         case .undefined, .null: return ""
         case let .string(s): return s
         case let .bool(b): return b ? "true" : "false"
-        case let .number(raw), let .array(_, raw), let .object(_, raw): return raw
+        case let .number(raw): return raw
+        case let .array(_, raw), let .object(_, raw): return String(raw)
         }
     }
 }
@@ -73,7 +76,7 @@ struct OKey: Hashable {
     let s: String
     init(_ s: String) { self.s = s }
     static func == (a: OKey, b: OKey) -> Bool { a.s.utf8.elementsEqual(b.s.utf8) }
-    func hash(into h: inout Hasher) { for b in s.utf8 { h.combine(b) } }
+    func hash(into h: inout Hasher) { var s = s; s.withUTF8 { h.combine(bytes: UnsafeRawBufferPointer($0)) } }
 }
 
 /// Stable sort, as LINQ OrderBy is: `before` says whether a goes strictly before b; ties keep their order.
@@ -87,14 +90,17 @@ func stableSorted<T>(_ items: [T], by before: (T, T) -> Bool) -> [T] {
 
 /// JsonDocument.Parse with default options, keeping the raw text of every value.
 struct SourceJSON {
-    let u: [UInt16]
+    let source: String
+    let u: [UInt8]
     var i = 0
 
     /// The deepest nesting allowed, as JsonSerializerOptions.MaxDepth (64 by default; Parquet rows allow 256).
     var maxDepth = 64
 
+    init(_ text: String) { var text = text; text.makeContiguousUTF8(); source = text; u = Array(text.utf8) }
+
     static func parse(_ text: String, maxDepth: Int = 64) throws -> SourceValue {
-        var p = SourceJSON(u: Array(text.utf16))
+        var p = SourceJSON(text)
         p.maxDepth = maxDepth
         p.ws()
         let value = try p.value(1)
@@ -103,14 +109,23 @@ struct SourceJSON {
         return value
     }
 
-    var char: String { i < u.count ? String(decoding: [u[i]], as: UTF16.self) : "" }
+    /// The character at `i`; outside the basic plane Windows shows half of it, which prints as U+FFFD.
+    var char: String {
+        guard i < u.count else { return "" }
+        let at = source.utf8.index(source.utf8.startIndex, offsetBy: i)
+        guard let place = at.samePosition(in: source.unicodeScalars), source.unicodeScalars[place].value <= 0xFFFF else { return "\u{FFFD}" }
+        return String(source.unicodeScalars[place])
+    }
     func fail(_ text: String) -> DatasetError { DatasetError(text) }
-    func raw(_ start: Int) -> String { String(decoding: u[start..<i], as: UTF16.self) }
+    func raw(_ start: Int) -> Substring {
+        let from = source.utf8.index(source.utf8.startIndex, offsetBy: start)
+        return source[from..<source.utf8.index(from, offsetBy: i - start)]
+    }
 
     mutating func ws() { while i < u.count, u[i] == 0x20 || u[i] == 0x09 || u[i] == 0x0A || u[i] == 0x0D { i += 1 } }
 
     mutating func literal(_ word: String) throws {
-        for unit in word.utf16 {
+        for unit in word.utf8 {
             guard i < u.count, u[i] == unit else { throw fail("'\(char)' is an invalid JSON literal. Expected the literal '\(word)'.") }
             i += 1
         }
@@ -157,40 +172,45 @@ struct SourceJSON {
         case 0x74: try literal("true"); return .bool(true)
         case 0x66: try literal("false"); return .bool(false)
         case 0x6E: try literal("null"); return .null
-        default: try number(); return .number(raw(start))
+        default: try number(); return .number(String(raw(start)))
         }
     }
 
     mutating func string() throws -> String {
         i += 1
-        var out: [UInt16] = []
+        var plain = i, out: [UInt16] = [], escaped = false
         while true {
             guard i < u.count else { throw fail("Expected end of string, but instead reached end of data.") }
             let c = u[i]
             i += 1
             if c == 0x22 { break }
             if c < 0x20 { throw fail("A control character must be escaped in a JSON string.") }
-            if c != 0x5C { out.append(c); continue }
+            if c != 0x5C { continue }
+            escaped = true
+            out.append(contentsOf: String(decoding: u[plain..<i - 1], as: UTF8.self).utf16)
             guard i < u.count else { throw fail("Expected end of string, but instead reached end of data.") }
             let e = u[i]
             i += 1
             switch e {
-            case 0x22, 0x5C, 0x2F: out.append(e)
+            case 0x22, 0x5C, 0x2F: out.append(UInt16(e))
             case 0x62: out.append(0x08)
             case 0x66: out.append(0x0C)
             case 0x6E: out.append(0x0A)
             case 0x72: out.append(0x0D)
             case 0x74: out.append(0x09)
             case 0x75:
-                guard i + 4 <= u.count, let code = UInt16(String(decoding: u[i..<i + 4], as: UTF16.self), radix: 16) else { throw fail("Invalid \\u escape in a JSON string.") }
+                guard i + 4 <= u.count, let code = UInt16(String(decoding: u[i..<i + 4], as: UTF8.self), radix: 16) else { throw fail("Invalid \\u escape in a JSON string.") }
                 out.append(code); i += 4
             default: throw fail("'\\' is followed by an invalid escape in a JSON string.")
             }
+            plain = i
         }
+        if !escaped { return String(decoding: u[plain..<i - 1], as: UTF8.self) }
+        out.append(contentsOf: String(decoding: u[plain..<i - 1], as: UTF8.self).utf16)
         return String(decoding: out, as: UTF16.self)
     }
 
-    static func digit(_ c: UInt16) -> Bool { c >= 0x30 && c <= 0x39 }
+    static func digit(_ c: UInt8) -> Bool { c >= 0x30 && c <= 0x39 }
 
     /// RFC 8259 numbers only: no leading zeros, no bare dot, an exponent needs digits.
     mutating func number() throws {
@@ -363,6 +383,8 @@ public struct SourceMapping: Equatable, Sendable {
 }
 
 public struct SourceConversion: Sendable {
+    /// Tells one conversion from another without comparing their conversations.
+    let id = UUID()
     public let examples: [Example]
     /// Reasons in ordinal order, as SortedDictionary keeps them.
     public let removed: [(reason: String, count: Int)]
@@ -389,6 +411,8 @@ public struct CheckReport: Sendable {
     public var sameEntity = 0
     /// With a held-out file: training conversations left out by the size choice.
     public var sizeLeftOut = 0
+    /// What was left out as longer than the training length before the check.
+    public var longLeftOut: TokenLimit? = nil
 }
 
 // MARK: - Engine
@@ -396,7 +420,10 @@ public struct CheckReport: Sendable {
 public enum DatasetSources {
     public static let maxFileBytes: Int64 = 4096 * 1024 * 1024
     /// Text files larger than this are read from their start only, and no file gives more than `maxRows` rows.
-    public static let maxTextBytes = 96 * 1024 * 1024, maxRows = 200_000
+    public static let maxTextBytes = 1 << 30, maxRows = 1_000_000, maxDocumentBytes = 96 * 1024 * 1024
+    /// The limits in force. The checks lower them so that cutting short can be tested with small files.
+    nonisolated(unsafe) public static var textLimit = maxTextBytes
+    nonisolated(unsafe) public static var rowLimit = maxRows
     public static let defaultKeep = 10_000, maxIssues = 50, profileRows = 10_000, distinctCap = 1000
     public static let extensions = [".jsonl", ".ndjson", ".json", ".csv", ".tsv", ".parquet"]
 
@@ -407,7 +434,7 @@ public enum DatasetSources {
         (try FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)[.size] as? NSNumber)?.int64Value ?? 0
     }
 
-    public static func read(_ url: URL) throws -> SourceTable {
+    public static func read(_ url: URL, cancel: Cancellation? = nil) throws -> SourceTable {
         let fm = FileManager.default
         let name = url.lastPathComponent
         var isDirectory: ObjCBool = false
@@ -417,117 +444,233 @@ public enum DatasetSources {
         if length == 0 { throw DatasetError("\(name) is empty.") }
         let ext = url.pathExtension.isEmpty ? "" : "." + url.pathExtension.lowercased()
         if !extensions.contains(ext) { throw DatasetError("\(name) is not a JSONL, JSON, CSV, TSV or Parquet file.") }
-        if ext == ".parquet" { return try readParquet(url, length) }
-        if ext == ".json" && length > Int64(maxTextBytes) { throw DatasetError("\(name) is a single JSON document larger than 96 MiB. Save it as JSONL, one row per line, so it can be read from the start.") }
-        let loaded = try load(url, length: length)
+        if ext == ".parquet" { return try readParquet(url, length, cancel) }
+        if ext == ".json" && length > Int64(maxDocumentBytes) { throw DatasetError("\(name) is a single JSON document larger than 96 MiB. Save it as JSONL, one row per line, so it can be read from the start.") }
+        let text = try load(url, length: length, cancel)
         switch ext {
-        case ".jsonl", ".ndjson": return try readLines(url.path, loaded, length)
-        case ".json": return try readArray(url.path, loaded, length)
-        default: return try readDelimited(url.path, loaded, length, ext == ".tsv" ? UInt16(0x09) : nil, true)
+        case ".jsonl", ".ndjson": return try readLines(text, cancel)
+        case ".json": return try readArray(text, cancel)
+        default: return try readDelimited(text, ext == ".tsv" ? 0x09 : nil, true, cancel)
         }
     }
 
-    typealias Loaded = (units: [UInt16], encoding: String, sha: String, cut: Bool)
+    static func stopped(_ cancel: Cancellation?) throws { if cancel?.isCancelled == true { throw CancellationError() } }
 
-    /// The file's text and the hash of the whole file. A file over 96 MiB is read from its start up to the last complete line.
-    static func load(_ url: URL, length: Int64) throws -> Loaded {
-        let sha = try SHA256.hex(file: url)
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        let want = Int(min(length, Int64(maxTextBytes)))
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(want)
-        while bytes.count < want, let chunk = try handle.read(upToCount: want - bytes.count), !chunk.isEmpty { bytes.append(contentsOf: chunk) }
-        let cut = length > Int64(maxTextBytes)
-        if cut {
-            let wide = bytes.count >= 2 && (bytes[0] == 0xFF && bytes[1] == 0xFE || bytes[0] == 0xFE && bytes[1] == 0xFF)
-            // In UTF-8 and Latin-1 a line feed is always one byte, so cutting after it never splits a character.
-            let end = wide ? bytes.count & ~1 : (bytes.lastIndex(of: 0x0A) ?? -1) + 1
-            if end <= 0 { throw DatasetError("\(url.lastPathComponent) has no line breaks in its first 96 MiB.") }
-            bytes = Array(bytes[..<end])
+    enum TextKind { case utf8, little, big, latin1 }
+
+    /// What a pass over the file found. `open` streams its text as UTF-8, so the file is never held whole.
+    struct SourceText {
+        let path: String, label: String, sha: String, bytes: Int64, kind: TextKind, start: Int64, end: Int64, cut: Bool
+        var file: String { (path as NSString).lastPathComponent }
+        func open() throws -> TextPieces { TextPieces(try ByteFile(path, from: start, to: end), kind) }
+    }
+
+    /// A file's text as UTF-8, in pieces that can end inside a character.
+    final class TextPieces {
+        let file: ByteFile
+        let kind: TextKind
+        var piece: [UInt8] = []
+        private var odd: UInt8?, high: UInt16?
+        init(_ file: ByteFile, _ kind: TextKind) { self.file = file; self.kind = kind }
+
+        /// Fills `piece`; false at the end.
+        func next() throws -> Bool {
+            piece.removeAll(keepingCapacity: true)
+            while piece.isEmpty {
+                let count = try file.read()
+                if count == 0 {
+                    if high != nil { high = nil; put(0xFFFD) }
+                    if odd != nil { odd = nil; put(0xFFFD) }
+                    return !piece.isEmpty
+                }
+                switch kind {
+                case .utf8: piece.append(contentsOf: file.buffer[..<count])
+                case .latin1: for b in file.buffer[..<count] { put(UInt32(b)) }
+                case .little, .big:
+                    for b in file.buffer[..<count] {
+                        guard let first = odd else { odd = b; continue }
+                        odd = nil
+                        unit(kind == .little ? UInt16(first) | UInt16(b) << 8 : UInt16(first) << 8 | UInt16(b))
+                    }
+                }
+            }
+            return true
         }
-        let (text, encoding) = decode(bytes)
-        var units = Array(text.utf16)
-        if cut, let last = units.lastIndex(of: 0x0A), last > 0 { units = Array(units[...last]) }
-        return (units, encoding, sha, cut)
+
+        private func unit(_ u: UInt16) {
+            if let h = high {
+                high = nil
+                if u >= 0xDC00 && u < 0xE000 { put(0x10000 + ((UInt32(h) - 0xD800) << 10) + (UInt32(u) - 0xDC00)); return }
+                put(0xFFFD)
+            }
+            if u >= 0xD800 && u < 0xDC00 { high = u } else { put(u >= 0xDC00 && u < 0xE000 ? 0xFFFD : UInt32(u)) }
+        }
+
+        private func put(_ v: UInt32) {
+            if v < 0x80 { piece.append(UInt8(v)); return }
+            if v < 0x800 { piece.append(UInt8(0xC0 | (v >> 6))) } else {
+                if v < 0x10000 { piece.append(UInt8(0xE0 | (v >> 12))) } else {
+                    piece.append(UInt8(0xF0 | (v >> 18)))
+                    piece.append(UInt8(0x80 | ((v >> 12) & 0x3F)))
+                }
+                piece.append(UInt8(0x80 | ((v >> 6) & 0x3F)))
+            }
+            piece.append(UInt8(0x80 | (v & 0x3F)))
+        }
+    }
+
+    /// Whether bytes are valid UTF-8, a piece at a time (Unicode table 3-7).
+    struct UTF8Check {
+        var valid = true
+        private var need = 0, low: UInt8 = 0x80, up: UInt8 = 0xBF
+        mutating func add(_ bytes: ArraySlice<UInt8>) {
+            if !valid { return }
+            bytes.withUnsafeBufferPointer { buffer in
+                for c in buffer {
+                    if need > 0 {
+                        if c < low || c > up { valid = false; return }
+                        need -= 1; low = 0x80; up = 0xBF
+                        continue
+                    }
+                    if c < 0x80 { continue }
+                    switch c {
+                    case 0xC2...0xDF: need = 1
+                    case 0xE0: need = 2; low = 0xA0
+                    case 0xED: need = 2; up = 0x9F
+                    case 0xE1...0xEF: need = 2
+                    case 0xF0: need = 3; low = 0x90
+                    case 0xF1...0xF3: need = 3
+                    case 0xF4: need = 3; up = 0x8F
+                    default: valid = false; return
+                    }
+                }
+            }
+        }
+        mutating func end() { if need > 0 { valid = false } }
+    }
+
+    /// The file's encoding and the hash of the whole file: UTF-8 and UTF-16 by byte order mark, then UTF-8 if every byte
+    /// is valid, otherwise Latin-1. A file over the text limit is read from its start up to the last complete line.
+    static func load(_ url: URL, length: Int64, _ cancel: Cancellation?) throws -> SourceText {
+        let name = url.lastPathComponent
+        var end = min(length, Int64(textLimit))
+        try Capacity.require(name, end * Capacity.openFactor)
+        let cut = length > Int64(textLimit)
+        let file = try ByteFile(url.path)
+        var count = try file.read()
+        let head = Array(file.buffer[..<min(count, 3)])
+        let little = head.starts(with: [0xFF, 0xFE]), big = head.starts(with: [0xFE, 0xFF]), mark = head.starts(with: [0xEF, 0xBB, 0xBF])
+        if cut {
+            // In UTF-8 and Latin-1 a line feed is always one byte, so cutting after it never splits a character.
+            end = try lastLine(url.path, little || big ? end & ~1 : end, little, big)
+            if end <= 0 { throw DatasetError("\(name) has no line breaks in its first \(Capacity.size(Int64(textLimit))).") }
+        }
+        var hasher = SHA256.Hasher(), utf8 = UTF8Check(), at: Int64 = 0
+        while count > 0 {
+            try stopped(cancel)
+            hasher.update(file.buffer[..<count])
+            if !little && !big && !mark && at < end { utf8.add(file.buffer[..<Int(min(Int64(count), end - at))]) }
+            at += Int64(count)
+            count = try file.read()
+        }
+        utf8.end()
+        let (kind, label, start): (TextKind, String, Int64) = mark ? (.utf8, "UTF-8", 3) : little ? (.little, "UTF-16", 2) : big ? (.big, "UTF-16", 2)
+            : utf8.valid ? (.utf8, "UTF-8", 0) : (.latin1, "Latin-1", 0)
+        return SourceText(path: url.path, label: label, sha: SHA256.hex(digest: hasher.finish()), bytes: length, kind: kind, start: start, end: end, cut: cut)
+    }
+
+    /// The offset after the last line feed before `end`, or 0.
+    static func lastLine(_ path: String, _ end: Int64, _ little: Bool, _ big: Bool) throws -> Int64 {
+        var to = end
+        while to > 0 {
+            let count = min(Int64(1 << 16), to)
+            to -= count
+            let file = try ByteFile(path, from: to, to: to + count)
+            guard try file.read() == Int(count) else { throw DatasetError("The file could not be read.") }
+            for i in stride(from: Int(count) - 1, through: 0, by: -1) {
+                if little || big {
+                    if i & 1 == 0 && file.buffer[i + (little ? 0 : 1)] == 0x0A && file.buffer[i + (little ? 1 : 0)] == 0 { return to + Int64(i) + 2 }
+                } else if file.buffer[i] == 0x0A { return to + Int64(i) + 1 }
+            }
+        }
+        return 0
     }
 
     /// Reads a CSV or TSV again with a chosen delimiter or without a header row.
-    public static func readDelimited(_ url: URL, delimiter: Character?, header: Bool) throws -> SourceTable {
+    public static func readDelimited(_ url: URL, delimiter: Character?, header: Bool, cancel: Cancellation? = nil) throws -> SourceTable {
         let length = try fileLength(url)
-        return try readDelimited(url.path, try load(url, length: length), length, delimiter.flatMap { $0.utf16.count == 1 ? $0.utf16.first : nil }, header)
+        return try readDelimited(try load(url, length: length, cancel), delimiter.flatMap(\.asciiValue), header, cancel)
     }
 
-    /// UTF-8 and UTF-16 by byte order mark, then UTF-8 if every byte is valid, otherwise Latin-1.
-    static func decode(_ b: [UInt8]) -> (String, String) {
-        if b.count >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { return (String(decoding: b[3...], as: UTF8.self), "UTF-8") }
-        if b.count >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
-            let little = b[0] == 0xFF
-            var units: [UInt16] = []
-            units.reserveCapacity(b.count / 2)
-            var i = 2
-            while i + 1 < b.count { units.append(little ? UInt16(b[i]) | UInt16(b[i + 1]) << 8 : UInt16(b[i]) << 8 | UInt16(b[i + 1])); i += 2 }
-            if i < b.count { units.append(0xFFFD) }
-            return (String(decoding: units, as: UTF16.self), "UTF-16")
-        }
-        let text = String(decoding: b, as: UTF8.self)
-        if text.utf8.elementsEqual(b) { return (text, "UTF-8") }
-        var scalars = String.UnicodeScalarView()
-        scalars.append(contentsOf: b.map { Unicode.Scalar($0) })
-        return (String(scalars), "Latin-1")
-    }
+    /// Collects JSON rows, adding each new key as a column.
+    struct RowBuilder {
+        let file: String
+        var columns: [String] = [], seen: [OKey: Int] = [:], rows: [[SourceValue]] = [], over = false
+        init(_ file: String) { self.file = file }
 
-    typealias Row = [(String, SourceValue)]
-
-    static func table(_ path: String, _ format: String, _ encoding: String, _ delimiter: String, _ sha: String, _ bytes: Int64,
-                      _ objects: [Row], _ issues: [SourceIssue], _ issueCount: Int, _ cutIn: Bool = false) throws -> SourceTable {
-        var objects = objects, cut = cutIn
-        if objects.count > maxRows { objects.removeSubrange(maxRows...); cut = true }
-        var columns: [String] = [], seen: [OKey: Int] = [:]
-        for row in objects { for (key, _) in row where seen[OKey(key)] == nil { seen[OKey(key)] = columns.count; columns.append(key) } }
-        let file = (path as NSString).lastPathComponent
-        if columns.count > 500 { throw DatasetError("\(file) has more than 500 columns.") }
-        let rows: [[SourceValue]] = objects.map { row in
+        /// False when the row limit was already reached, which marks the table as cut short.
+        mutating func add(_ pairs: [(String, SourceValue)]) throws -> Bool {
+            if rows.count >= rowLimit { over = true; return false }
+            if rows.count & 8191 == 8191 { try Capacity.guardMemory("Reading " + file) }
+            for (key, _) in pairs where seen[OKey(key)] == nil { seen[OKey(key)] = columns.count; columns.append(key) }
+            if columns.count > 500 { throw DatasetError("\(file) has more than 500 columns.") }
             var cells = [SourceValue](repeating: .undefined, count: columns.count)
-            for (key, value) in row { cells[seen[OKey(key)]!] = value }
-            return cells
+            // A repeated name keeps its first place and its last value.
+            for (key, value) in pairs { cells[seen[OKey(key)]!] = value }
+            rows.append(cells)
+            return true
         }
-        if rows.isEmpty { throw DatasetError(issueCount > 0 ? "No row of \(file) could be read. \(issues[0].message)" : "\(file) holds no rows.") }
-        return SourceTable(path: path, label: nil, format: format, encoding: encoding, delimiter: delimiter, sha256: sha, bytes: bytes, columns: columns, rows: rows,
-                           issues: issues, issueCount: issueCount, truncated: cut)
+
+        mutating func table(_ format: String, _ text: SourceText, _ issues: [SourceIssue], _ issueCount: Int) throws -> SourceTable {
+            if rows.isEmpty { throw DatasetError(issueCount > 0 ? "No row of \(file) could be read. \(issues[0].message)" : "\(file) holds no rows.") }
+            for i in rows.indices where rows[i].count < columns.count { rows[i].append(contentsOf: repeatElement(.undefined, count: columns.count - rows[i].count)) }
+            return SourceTable(path: text.path, label: nil, format: format, encoding: text.label, delimiter: "", sha256: text.sha, bytes: text.bytes, columns: columns, rows: rows,
+                               issues: issues, issueCount: issueCount, truncated: text.cut || over)
+        }
     }
 
-    /// A JSON object as a row: a repeated name keeps its first place and its last value.
-    static func object(_ value: SourceValue) -> Row? {
-        guard case let .object(pairs, _) = value else { return nil }
-        var row: Row = [], at: [OKey: Int] = [:]
-        for (key, item) in pairs {
-            if let i = at[OKey(key)] { row[i].1 = item } else { at[OKey(key)] = row.count; row.append((key, item)) }
-        }
-        return row
-    }
-
-    static func readLines(_ path: String, _ loaded: Loaded, _ bytes: Int64) throws -> SourceTable {
-        var objects: [Row] = [], issues: [SourceIssue] = [], issueCount = 0, number = 0
-        for slice in loaded.units.split(separator: 0x0A, omittingEmptySubsequences: false) {
+    static func readLines(_ text: SourceText, _ cancel: Cancellation?) throws -> SourceTable {
+        var rows = RowBuilder(text.file), issues: [SourceIssue] = [], issueCount = 0, number = 0
+        func take(_ bytes: [UInt8]) throws -> Bool {
             number += 1
-            if objects.count > maxRows { break }
-            let line = String(decoding: slice, as: UTF16.self)
-            if Store.isBlank(line) { continue }
-            var problem: String?
+            if number & 1023 == 0 { try stopped(cancel) }
+            let line = String(decoding: bytes, as: UTF8.self)
+            if Store.isBlank(line) { return true }
+            let problem: String
             if let value = try? SourceJSON.parse(line) {
-                if let row = object(value) { objects.append(row) } else { problem = "Not a JSON object." }
+                if case let .object(pairs, _) = value { return try rows.add(pairs) }
+                problem = "Not a JSON object."
             } else { problem = "Not valid JSON." }
-            if let problem { if issueCount < maxIssues { issues.append(SourceIssue(line: number, message: problem)) }; issueCount += 1 }
+            if issueCount < maxIssues { issues.append(SourceIssue(line: number, message: problem)) }
+            issueCount += 1
+            return true
         }
-        return try table(path, "JSONL", loaded.encoding, "", loaded.sha, bytes, objects, issues, issueCount, loaded.cut)
+        let pieces = try text.open()
+        var line: [UInt8] = [], more = true
+        reading: while try pieces.next() {
+            var start = 0
+            while let at = pieces.piece[start...].firstIndex(of: 0x0A) {
+                line.append(contentsOf: pieces.piece[start..<at])
+                more = try pooled { try take(line) }
+                if !more { break reading }
+                line.removeAll(keepingCapacity: true)
+                start = at + 1
+            }
+            line.append(contentsOf: pieces.piece[start...])
+        }
+        if more { _ = try take(line) }
+        return try rows.table("JSONL", text, issues, issueCount)
     }
 
-    static func readArray(_ path: String, _ loaded: Loaded, _ bytes: Int64) throws -> SourceTable {
-        let file = (path as NSString).lastPathComponent
+    static func readArray(_ text: SourceText, _ cancel: Cancellation?) throws -> SourceTable {
+        let file = text.file
         var root: SourceValue
-        do { root = try SourceJSON.parse(String(decoding: loaded.units, as: UTF16.self)) }
-        catch { throw DatasetError("\(file) is not valid JSON. \(error)") }
+        do {
+            var all: [UInt8] = []
+            let pieces = try text.open()
+            while try pieces.next() { all.append(contentsOf: pieces.piece) }
+            root = try SourceJSON.parse(String(decoding: all, as: UTF8.self))
+        } catch { throw DatasetError("\(file) is not valid JSON. \(error)") }
         // A top-level object that wraps the rows in one list, such as {"data":[...]}, is unwrapped.
         if case let .object(pairs, _) = root {
             let lists = pairs.filter { $0.1.isArray }
@@ -535,22 +678,33 @@ public enum DatasetSources {
             root = lists[0].1
         }
         guard let items = root.items else { throw DatasetError("\(file) needs to be a list of rows.") }
-        var objects: [Row] = [], issues: [SourceIssue] = [], issueCount = 0, number = 0
+        var rows = RowBuilder(file), issues: [SourceIssue] = [], issueCount = 0, number = 0
         for item in items {
             number += 1
-            if let row = object(item) { objects.append(row) }
+            if number & 1023 == 0 { try stopped(cancel) }
+            if case let .object(pairs, _) = item { if !(try rows.add(pairs)) { break } }
             else { if issueCount < maxIssues { issues.append(SourceIssue(line: number, message: "Item is not a JSON object.")) }; issueCount += 1 }
         }
-        return try table(path, "JSON", loaded.encoding, "", loaded.sha, bytes, objects, issues, issueCount)
+        return try rows.table("JSON", text, issues, issueCount)
     }
 
-    static func sniff(_ units: [UInt16]) -> UInt16 {
+    static func sniff(_ text: SourceText) throws -> UInt8 {
         // The delimiter that splits the first lines into the same number of fields, more than one, wins.
-        let sample = units.count > 65536 ? Array(units[..<65536]) : units
-        var best: UInt16 = 0x2C, bestScore = 0
-        for candidate: UInt16 in [0x2C, 0x09, 0x3B, 0x7C] {
-            var counts: [Int] = []
-            records(sample, candidate) { fields, _ in counts.append(fields.count); return counts.count < 20 }
+        var sample: [UInt8] = [], units = 0
+        let pieces = try text.open()
+        filling: while try pieces.next() {
+            // The first 65,536 UTF-16 code units: one per character, two outside the basic plane.
+            for c in pieces.piece {
+                if c & 0xC0 != 0x80 { if units >= 65536 { break filling }; units += c >= 0xF0 ? 2 : 1 }
+                sample.append(c)
+            }
+        }
+        var best: UInt8 = 0x2C, bestScore = 0
+        for candidate: UInt8 in [0x2C, 0x09, 0x3B, 0x7C] {
+            var counts: [Int] = [], records = Records(candidate)
+            if try records.add(sample, { fields, _ in counts.append(fields.count); return counts.count < 20 }) {
+                try records.end { fields, _ in counts.append(fields.count); return true }
+            }
             if counts.isEmpty || counts[0] < 2 { continue }
             let score = counts.filter { $0 == counts[0] }.count * counts[0]
             if score > bestScore { best = candidate; bestScore = score }
@@ -559,39 +713,55 @@ public enum DatasetSources {
     }
 
     /// RFC 4180 records: quoted fields may hold the delimiter, doubled quotes and line breaks. `body` returns false to stop.
-    static func records(_ t: [UInt16], _ delimiter: UInt16, _ body: (_ fields: [String], _ line: Int) -> Bool) {
-        var fields: [String] = [], field: [UInt16] = [], quoted = false, any = false, line = 1, start = 1, i = 0
-        let n = t.count
-        func text(_ f: [UInt16]) -> String { String(decoding: f, as: UTF16.self) }
-        while i < n {
-            let c = t[i]
-            if quoted {
-                if c == 0x22 { if i + 1 < n && t[i + 1] == 0x22 { field.append(0x22); i += 1 } else { quoted = false } }
-                else { if c == 0x0A { line += 1 }; field.append(c) }
-                i += 1
-                continue
-            }
-            if c == 0x22 && field.isEmpty { quoted = true; any = true }
-            else if c == delimiter { fields.append(text(field)); field.removeAll(keepingCapacity: true); any = true }
-            else if c == 0x0A || c == 0x0D {
-                if c == 0x0D && i + 1 < n && t[i + 1] == 0x0A { i += 1 }
-                if any || !field.isEmpty {
-                    fields.append(text(field))
-                    if !body(fields, start) { return }
-                    fields = []
+    struct Records {
+        let delimiter: UInt8
+        private var fields: [String] = [], field: [UInt8] = [], quoted = false, any = false, line = 1, start = 1
+        // Seen at the end of a piece: a quote that may be doubled, or a CR that may have its LF.
+        private var quote = false, afterCR = false
+        init(_ delimiter: UInt8) { self.delimiter = delimiter }
+
+        /// False once `body` has stopped it.
+        mutating func add(_ piece: [UInt8], _ body: (_ fields: [String], _ line: Int) throws -> Bool) throws -> Bool {
+            try piece.withUnsafeBufferPointer { bytes in
+                for c in bytes {
+                    if afterCR { afterCR = false; if c == 0x0A { continue } }
+                    if quote {
+                        quote = false
+                        if c == 0x22 { field.append(0x22); continue }
+                        quoted = false
+                    }
+                    if quoted {
+                        if c == 0x22 { quote = true } else { if c == 0x0A { line += 1 }; field.append(c) }
+                        continue
+                    }
+                    if c == 0x22 && field.isEmpty { quoted = true; any = true }
+                    else if c == delimiter { fields.append(String(decoding: field, as: UTF8.self)); field.removeAll(keepingCapacity: true); any = true }
+                    else if c == 0x0A || c == 0x0D {
+                        afterCR = c == 0x0D
+                        if any || !field.isEmpty {
+                            fields.append(String(decoding: field, as: UTF8.self))
+                            if !(try body(fields, start)) { return false }
+                            fields.removeAll(keepingCapacity: true)
+                        }
+                        field.removeAll(keepingCapacity: true); any = false; line += 1; start = line
+                    } else { field.append(c); any = true }
                 }
-                field.removeAll(keepingCapacity: true); any = false; line += 1; start = line
-            } else { field.append(c); any = true }
-            i += 1
+                return true
+            }
         }
-        if any || !field.isEmpty { fields.append(text(field)); _ = body(fields, start) }
+
+        mutating func end(_ body: (_ fields: [String], _ line: Int) throws -> Bool) throws {
+            if any || !field.isEmpty { fields.append(String(decoding: field, as: UTF8.self)); _ = try body(fields, start) }
+        }
     }
 
-    static func readDelimited(_ path: String, _ loaded: Loaded, _ bytes: Int64, _ chosen: UInt16?, _ header: Bool) throws -> SourceTable {
-        let delimiter = chosen ?? sniff(loaded.units)
-        var names: [String]?, objects: [Row] = [], issues: [SourceIssue] = [], issueCount = 0
-        records(loaded.units, delimiter) { fields, line in
-            if objects.count > maxRows { return false }
+    static func readDelimited(_ text: SourceText, _ chosen: UInt8?, _ header: Bool, _ cancel: Cancellation?) throws -> SourceTable {
+        let delimiter = try chosen ?? sniff(text), file = text.file
+        var names: [String]?, rows: [[SourceValue]] = [], issues: [SourceIssue] = [], issueCount = 0, count = 0, over = false
+        func take(_ fields: [String], _ line: Int) throws -> Bool {
+            count += 1
+            if count & 1023 == 0 { try stopped(cancel) }
+            if count & 8191 == 0 { try Capacity.guardMemory("Reading " + file) }
             if names == nil {
                 var list = header ? fields.enumerated().map { Store.isBlank($1) ? "column\($0 + 1)" : Store.trim($1) } : fields.indices.map { "column\($0 + 1)" }
                 // Two columns with one name would silently lose data.
@@ -599,30 +769,32 @@ public enum DatasetSources {
                 names = list
                 if header { return true }
             }
-            let list = names!
-            if fields.count > list.count {
-                if issueCount < maxIssues { issues.append(SourceIssue(line: line, message: "Has \(fields.count) fields but the header has \(list.count).")) }
+            let width = names!.count
+            if fields.count > width {
+                if issueCount < maxIssues { issues.append(SourceIssue(line: line, message: "Has \(fields.count) fields but the header has \(width).")) }
                 issueCount += 1
                 return true
             }
-            objects.append(fields.enumerated().map { (list[$0], .string($1)) })
+            if rows.count >= rowLimit { over = true; return false }
+            if fields.count > 500 { throw DatasetError("\(file) has more than 500 columns.") }
+            // Missing cells stay undefined.
+            var cells: [SourceValue] = []
+            cells.reserveCapacity(width)
+            for field in fields { cells.append(.string(field)) }
+            while cells.count < width { cells.append(.undefined) }
+            rows.append(cells)
             return true
         }
-        let label = switch delimiter { case 0x2C: "Comma"; case 0x09: "Tab"; case 0x3B: "Semicolon"; case 0x7C: "Pipe"; default: String(decoding: [delimiter], as: UTF16.self) }
+        let pieces = try text.open()
+        var records = Records(delimiter), more = true
+        while more, try pieces.next() { more = try records.add(pieces.piece, take) }
+        if more { try records.end(take) }
+        let label = switch delimiter { case 0x2C: "Comma"; case 0x09: "Tab"; case 0x3B: "Semicolon"; case 0x7C: "Pipe"; default: String(decoding: [delimiter], as: UTF8.self) }
         // A file cut at a line break may end inside a quoted field, so its last record is not trusted.
-        if loaded.cut && objects.count > 1 { objects.removeLast() }
-        var table = try table(path, delimiter == 0x09 ? "TSV" : "CSV", loaded.encoding, label, loaded.sha, bytes, objects, issues, issueCount, loaded.cut)
-        // Rows shorter than the header keep their missing cells undefined; make sure every header column exists.
-        if let names, table.columns.count < names.count {
-            let old = table.columns
-            table.rows = table.rows.map { r in
-                var cells = [SourceValue](repeating: .undefined, count: names.count)
-                for i in old.indices { cells[Ordinal.index(names, old[i])] = r[i] }
-                return cells
-            }
-            table.columns = names
-        }
-        return table
+        if text.cut && !over && rows.count > 1 { rows.removeLast() }
+        if rows.isEmpty { throw DatasetError(issueCount > 0 ? "No row of \(file) could be read. \(issues[0].message)" : "\(file) holds no rows.") }
+        return SourceTable(path: text.path, label: nil, format: delimiter == 0x09 ? "TSV" : "CSV", encoding: text.label, delimiter: label, sha256: text.sha, bytes: text.bytes,
+                           columns: names!, rows: rows, issues: issues, issueCount: issueCount, truncated: text.cut || over)
     }
 
     /// The same table under a display name and with a note of where it was downloaded from.
@@ -894,13 +1066,19 @@ public enum DatasetSources {
     /// DateTimeOffset.TryParse(InvariantCulture, AssumeUniversal) for the usual forms: ISO 8601 dates and times with
     /// T or a space, optional fractions and a Z or ±hh:mm offset, and the invariant M/d/yyyy [h:mm[:ss] [AM|PM]].
     /// Returns seconds since 1970 UTC.
-    public static func parseTime(_ text: String) -> Double? {
+    public static func parseTime(_ text: String) -> Double? { pooled { time(text) } }
+
+    // Compiled once: a large file compares times millions of times.
+    static let isoTime = try! NSRegularExpression(pattern: #"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?)?[ ]?(Z|[+-]\d{1,2}(?::?\d{2})?)?$"#)
+    static let usTime = try! NSRegularExpression(pattern: #"^(\d{1,2})/(\d{1,2})/(\d{4})(?: (\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?(?: ?([AaPp][Mm]))?)?[ ]?(Z|[+-]\d{1,2}(?::?\d{2})?)?$"#)
+
+    static func time(_ text: String) -> Double? {
         let s = Store.trim(text)
-        let iso = #"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?)?[ ]?(Z|[+-]\d{1,2}(?::?\d{2})?)?$"#
-        let us = #"^(\d{1,2})/(\d{1,2})/(\d{4})(?: (\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?(?: ?([AaPp][Mm]))?)?[ ]?(Z|[+-]\d{1,2}(?::?\d{2})?)?$"#
-        func groups(_ pattern: String) -> [String?]? {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let m = regex.firstMatch(in: s, range: NSRange(location: 0, length: s.utf16.count)) else { return nil }
+        // Every form starts with a digit; this is quicker than two expressions that do not match.
+        guard let first = s.unicodeScalars.first, first.properties.numericType != nil else { return nil }
+        let iso = isoTime, us = usTime
+        func groups(_ regex: NSRegularExpression) -> [String?]? {
+            guard let m = regex.firstMatch(in: s, range: NSRange(location: 0, length: s.utf16.count)) else { return nil }
             return (0..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } }
         }
         var year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, fraction = 0.0, zone: String?, meridiem: String?
@@ -940,15 +1118,61 @@ public enum DatasetSources {
 
     struct Draft { var entity: String; var messages: [Message]; var problem: String? }
 
-    public static func convert(_ table: SourceTable, _ map: SourceMapping) throws -> SourceConversion {
+    public static func convert(_ table: SourceTable, _ map: SourceMapping, cancel: Cancellation? = nil) throws -> SourceConversion {
         var removed: [OKey: (String, Int)] = [:], examples: [Example] = [], conversations = 0
         func remove(_ reason: String) { removed[OKey(reason), default: (reason, 0)].1 += 1 }
-        func role(_ name: String) -> String? { let key = Store.trim(name); return map[role: key] ?? knownRole(key) }
+        var roleOf: [OKey: String] = [:]
+        func role(_ name: String) -> String? {
+            if let known = roleOf[OKey(name)] { return known }
+            let key = Store.trim(name), found = map[role: key] ?? knownRole(key)
+            if let found, roleOf.count < 1000 { roleOf[OKey(name)] = found }
+            return found
+        }
         let entityColumn = table.column(map.entityColumn)
-        func cell(_ row: [SourceValue], _ column: String?) -> String { let i = table.column(column); return i >= 0 ? row[i].text : "" }
+        func cell(_ row: [SourceValue], _ i: Int) -> String { i >= 0 ? row[i].text : "" }
         func isRole(_ r: String) -> Bool { r == "system" || r == "user" || r == "assistant" }
 
-        var drafts: [Draft] = []
+        let systemPrompt = Store.isBlank(map.systemPrompt) ? nil : Store.trim(map.systemPrompt)
+        /// One conversation at a time, so a large file's drafts are never all held.
+        func emit(_ draft: Draft) throws {
+            conversations += 1
+            if conversations & 1023 == 0 { try stopped(cancel) }
+            if conversations & 8191 == 0 { try Capacity.guardMemory("Turning rows into conversations") }
+            if let problem = draft.problem { remove(problem); return }
+            var messages = draft.messages
+            if let systemPrompt, messages.isEmpty || messages[0].role != "system" {
+                messages.insert(Message(role: "system", content: systemPrompt), at: 0)
+            }
+            if map.joinTurns {
+                var i = messages.count - 1
+                while i > 0 {
+                    let a = messages[i - 1], b = messages[i]
+                    if b.role == a.role && !Store.isBlank(b.content) && !Store.isBlank(a.content) {
+                        // A joined reply is context only when every part of it was.
+                        let weight = b.weight == 0 && a.weight == 0 ? 0 : a.weight == 0 ? b.weight : a.weight
+                        messages[i - 1] = Message(role: b.role, content: a.content + "\n" + b.content, weight: weight)
+                        messages.remove(at: i)
+                    }
+                    i -= 1
+                }
+            }
+            if map.trimTrailing { while let last = messages.last, last.role != "assistant" { messages.removeLast() } }
+            if Store.isBlank(draft.entity) { remove("No entity"); return }
+            if draft.entity.utf16.count > 500 { remove("Entity is over 500 characters"); return }
+            for part in parts(messages, map.splitLong) {
+                let problem: String? =
+                    !part.contains(where: { $0.role == "assistant" }) ? "No assistant reply"
+                    : part.last!.role != "assistant" ? "Last message is not from the assistant"
+                    : !part.contains(where: { $0.role == "user" }) ? "No user message"
+                    : part.contains(where: { Store.isBlank($0.content) }) ? "A message is blank"
+                    : part.contains(where: { $0.content.utf16.count > 32000 }) ? "A message is over 32,000 characters"
+                    : part.count > 64 ? "More than 64 messages"
+                    : !part.contains(where: { $0.role == "assistant" && $0.weight != 0 }) ? "No reply to learn from"
+                    : nil
+                if let problem { remove(problem) } else { examples.append(Example(entity: draft.entity, messages: part)) }
+            }
+        }
+
         if map.shape == SourceShapes.threads {
             let id = table.column(map.idColumn), up = table.column(map.parentColumn), speaker = table.column(map.speakerColumn), text = table.column(map.textColumn)
             if id < 0 || up < 0 || speaker < 0 || text < 0 { throw DatasetError("Choose the message ID, parent ID, speaker and text columns.") }
@@ -971,7 +1195,7 @@ public enum DatasetSources {
                     at = next
                 }
                 path.reverse()
-                if path.contains(where: { matches(map.exclude, table, table.rows[$0]) }) { drafts.append(Draft(entity: "", messages: [], problem: "Left out by your filter")); continue }
+                if path.contains(where: { matches(map.exclude, table, table.rows[$0]) }) { try emit(Draft(entity: "", messages: [], problem: "Left out by your filter")); continue }
                 var messages: [Message] = [], problem: String?
                 for i in path {
                     let row = table.rows[i], r = role(row[speaker].text) ?? ""
@@ -979,7 +1203,7 @@ public enum DatasetSources {
                     if !isRole(r) { problem = "Speaker has no role"; break }
                     messages.append(Message(role: r, content: row[text].text, weight: r == "assistant" && matches(map.contextOnly, table, row) ? 0 : nil))
                 }
-                drafts.append(Draft(entity: entityColumn >= 0 ? table.rows[path[0]][entityColumn].text : Store.trim(table.rows[path[0]][id].text), messages: messages, problem: problem))
+                try emit(Draft(entity: entityColumn >= 0 ? table.rows[path[0]][entityColumn].text : Store.trim(table.rows[path[0]][id].text), messages: messages, problem: problem))
             }
         } else if map.shape == SourceShapes.turnPerRow {
             let key = table.column(map.conversationColumn), speaker = table.column(map.speakerColumn), text = table.column(map.textColumn), order = table.column(map.orderColumn)
@@ -992,8 +1216,8 @@ public enum DatasetSources {
             }
             for id in keys {
                 var rows = groups[OKey(id)]!
-                if Store.isBlank(id) { drafts.append(Draft(entity: "", messages: [], problem: "No conversation ID")); continue }
-                if rows.contains(where: { matches(map.exclude, table, table.rows[$0]) }) { drafts.append(Draft(entity: "", messages: [], problem: "Left out by your filter")); continue }
+                if Store.isBlank(id) { try emit(Draft(entity: "", messages: [], problem: "No conversation ID")); continue }
+                if rows.contains(where: { matches(map.exclude, table, table.rows[$0]) }) { try emit(Draft(entity: "", messages: [], problem: "Left out by your filter")); continue }
                 if order >= 0 {
                     rows = rows.sorted { a, b in
                         let c = Self.order(table.rows[a][order].text, table.rows[b][order].text)
@@ -1007,16 +1231,18 @@ public enum DatasetSources {
                     if !isRole(r) { problem = "Speaker has no role"; break }
                     messages.append(Message(role: r, content: row[text].text, weight: r == "assistant" && matches(map.contextOnly, table, row) ? 0 : nil))
                 }
-                drafts.append(Draft(entity: entityColumn >= 0 ? table.rows[rows[0]][entityColumn].text : id, messages: messages, problem: problem))
+                try emit(Draft(entity: entityColumn >= 0 ? table.rows[rows[0]][entityColumn].text : id, messages: messages, problem: problem))
             }
         } else {
+            let file = table.file, messagesColumn = table.column(map.messagesColumn), systemColumn = table.column(map.systemColumn)
+            let userColumn = table.column(map.userColumn), inputColumn = table.column(map.inputColumn), assistantColumn = table.column(map.assistantColumn)
             for i in table.rows.indices {
                 let row = table.rows[i]
-                if matches(map.exclude, table, row) { drafts.append(Draft(entity: "", messages: [], problem: "Left out by your filter")); continue }
-                let entity = entityColumn >= 0 ? row[entityColumn].text : table.file + " · row \(i + 1)"
+                if matches(map.exclude, table, row) { try emit(Draft(entity: "", messages: [], problem: "Left out by your filter")); continue }
+                let entity = entityColumn >= 0 ? row[entityColumn].text : file + " · row \(i + 1)"
                 var messages: [Message] = [], problem: String?
                 if map.shape == SourceShapes.aiGym || map.shape == SourceShapes.messages || map.shape == SourceShapes.shareGpt {
-                    let share = map.shape == SourceShapes.shareGpt, column = table.column(map.messagesColumn)
+                    let share = map.shape == SourceShapes.shareGpt, column = messagesColumn
                     if column < 0 { throw DatasetError("Choose the column that holds the messages.") }
                     if let items = row[column].items {
                         for item in items {
@@ -1031,52 +1257,16 @@ public enum DatasetSources {
                         }
                     } else { problem = "Not a list of messages" }
                 } else {
-                    if table.column(map.userColumn) < 0 || table.column(map.assistantColumn) < 0 { throw DatasetError("Choose the prompt and reply columns.") }
-                    let system = cell(row, map.systemColumn), prompt = cell(row, map.userColumn), input = cell(row, map.inputColumn)
+                    if userColumn < 0 || assistantColumn < 0 { throw DatasetError("Choose the prompt and reply columns.") }
+                    let system = cell(row, systemColumn), prompt = cell(row, userColumn), input = cell(row, inputColumn)
                     if !Store.isBlank(system) { messages.append(Message(role: "system", content: system)) }
                     messages.append(Message(role: "user", content: Store.isBlank(input) ? prompt : Store.isBlank(prompt) ? input : prompt + "\n\n" + input))
-                    messages.append(Message(role: "assistant", content: cell(row, map.assistantColumn)))
+                    messages.append(Message(role: "assistant", content: cell(row, assistantColumn)))
                 }
-                drafts.append(Draft(entity: entity, messages: messages, problem: problem))
+                try emit(Draft(entity: entity, messages: messages, problem: problem))
             }
         }
 
-        for draft in drafts {
-            conversations += 1
-            if let problem = draft.problem { remove(problem); continue }
-            var messages = draft.messages
-            if !Store.isBlank(map.systemPrompt) && (messages.isEmpty || messages[0].role != "system") {
-                messages.insert(Message(role: "system", content: Store.trim(map.systemPrompt)), at: 0)
-            }
-            if map.joinTurns {
-                var i = messages.count - 1
-                while i > 0 {
-                    let a = messages[i - 1], b = messages[i]
-                    if b.role == a.role && !Store.isBlank(b.content) && !Store.isBlank(a.content) {
-                        // A joined reply is context only when every part of it was.
-                        let weight = b.weight == 0 && a.weight == 0 ? 0 : a.weight == 0 ? b.weight : a.weight
-                        messages[i - 1] = Message(role: b.role, content: a.content + "\n" + b.content, weight: weight)
-                        messages.remove(at: i)
-                    }
-                    i -= 1
-                }
-            }
-            if map.trimTrailing { while let last = messages.last, last.role != "assistant" { messages.removeLast() } }
-            if Store.isBlank(draft.entity) { remove("No entity"); continue }
-            if draft.entity.utf16.count > 500 { remove("Entity is over 500 characters"); continue }
-            for part in parts(messages, map.splitLong) {
-                let problem: String? =
-                    !part.contains(where: { $0.role == "assistant" }) ? "No assistant reply"
-                    : part.last!.role != "assistant" ? "Last message is not from the assistant"
-                    : !part.contains(where: { $0.role == "user" }) ? "No user message"
-                    : part.contains(where: { Store.isBlank($0.content) }) ? "A message is blank"
-                    : part.contains(where: { $0.content.utf16.count > 32000 }) ? "A message is over 32,000 characters"
-                    : part.count > 64 ? "More than 64 messages"
-                    : !part.contains(where: { $0.role == "assistant" && $0.weight != 0 }) ? "No reply to learn from"
-                    : nil
-                if let problem { remove(problem) } else { examples.append(Example(entity: draft.entity, messages: part)) }
-            }
-        }
         let sorted = removed.values.sorted { Ordinal.less($0.0, $1.0) }.map { (reason: $0.0, count: $0.1) }
         return SourceConversion(examples: examples, removed: sorted, conversations: conversations)
     }
@@ -1116,9 +1306,20 @@ public enum DatasetSources {
 
     static func hash(_ text: String) -> String { SHA256.hex(text) }
 
+    /// Emails need an @ and phone numbers ten digits, so most messages never reach the expressions.
+    static func couldHoldEmail(_ text: String) -> Bool { text.utf8.contains(0x40) }
+    static func couldHoldPhone(_ text: String) -> Bool {
+        var digits = 0
+        // A digit outside ASCII starts with a byte of 0xC2 or more.
+        for c in text.utf8 where c >= 0xC2 || (c >= 0x30 && c <= 0x39) { digits += 1; if digits >= 10 { return true } }
+        return false
+    }
+    static func withoutEmails(_ text: String, _ with: String) -> String { couldHoldEmail(text) ? replace(email, text, with) : text }
+
     /// The text of a conversation without case, spacing or punctuation, for spotting copies across the split.
     /// char.IsLetterOrDigit and char.ToLowerInvariant work on UTF-16 code units, so surrogates count as gaps.
-    static func normal(_ example: Example) -> [UInt16] {
+    /// Only equality matters, and a hash is far smaller than a second copy of every conversation.
+    static func normal(_ example: Example) -> Digest {
         var out: [UInt16] = [], gap = false
         for message in example.messages {
             for unit in message.content.utf16 {
@@ -1131,7 +1332,9 @@ public enum DatasetSources {
             out.append(0x0A)
             gap = false
         }
-        return out
+        var hasher = SHA256.Hasher()
+        out.withUnsafeBytes { hasher.update($0) }
+        return Digest(hasher.finish())
     }
 
     /// The lower-cased code unit when it is a letter or decimal digit, otherwise nil.
@@ -1152,47 +1355,47 @@ public enum DatasetSources {
         return UInt16(first.value)
     }
 
-    static func heldOutEntities(_ examples: [Example]) -> Set<OKey> {
-        var seen = Set<OKey>(), entities: [String] = []
-        for x in examples where seen.insert(OKey(x.entity)).inserted { entities.append(x.entity) }
-        let take = max(1, Int((Double(entities.count) * 0.2).rounded(.up)))
-        let ordered = entities.map { (hash($0), $0) }.sorted { $0.0 < $1.0 }
-        return Set(ordered.prefix(take).map { OKey($0.1) })
-    }
-
     /// Removes exact duplicates, optionally masks emails and phone numbers, keeps at most `options.keep`
     /// conversations spread evenly across entities, then removes held-out conversations that also appear in training.
     /// The same input, options and seed give the same result on every computer.
-    public static func check(_ converted: [Example], _ options: CheckOptions) -> CheckReport { check(converted, heldOutFile: nil, options) }
+    public static func check(_ converted: [Example], _ options: CheckOptions) throws -> CheckReport { try check(converted, heldOutFile: nil, options) }
+
+    typealias Unique = (example: Example, key: Digest)
 
     /// Sampling without a random number generator: order by a hash of the seed, then deal one conversation per entity in turn.
-    /// The chosen conversations keep their order.
-    static func sample(_ unique: [(example: Example, key: String)], keep: Int, seed: String) -> [(example: Example, key: String)] {
+    /// Entities that run out leave the round. The chosen conversations keep their order.
+    static func sample(_ unique: [Unique], keep: Int, seed: String) -> [Unique] {
         guard unique.count > keep else { return unique }
-        var order: [OKey] = [], byEntity: [OKey: [(Example, String)]] = [:]
-        for x in unique {
+        var at: [OKey: Int] = [:], names: [String] = [], groups: [[Int]] = []
+        for (i, x) in unique.enumerated() {
             let k = OKey(x.example.entity)
-            if byEntity[k] == nil { order.append(k); byEntity[k] = [] }
-            byEntity[k]!.append((x.example, x.key))
+            if let g = at[k] { groups[g].append(i) } else { at[k] = groups.count; names.append(x.example.entity); groups.append([i]) }
         }
-        let groups = stableSorted(order.map { (hash(seed + "\n" + $0.s), $0) }) { $0.0 < $1.0 }
-        let queues: [[String]] = groups.map { g in
-            stableSorted(byEntity[g.1]!.map { (hash(seed + "\n" + $0.1), $0.1) }) { $0.0 < $1.0 }.map(\.1)
+        let order = stableSorted(names.indices.map { (Digest(text: seed + "\n" + names[$0]), $0) }) { $0.0 < $1.0 }.map { $0.1 }
+        var queues: [[Int]] = order.map { g in
+            stableSorted(groups[g].map { (Digest(text: seed + "\n" + unique[$0].key.hex), $0) }) { $0.0 < $1.0 }.map { $0.1 }
         }
-        var heads = [Int](repeating: 0, count: queues.count)
-        var picked = Set<String>()
-        while picked.count < keep {
-            for q in queues.indices where heads[q] < queues[q].count && picked.count < keep {
-                picked.insert(queues[q][heads[q]]); heads[q] += 1
+        groups = []
+        var picked = [Bool](repeating: false, count: unique.count), count = 0, round = 0
+        while count < keep && !queues.isEmpty {
+            for queue in queues {
+                if count >= keep { break }
+                picked[queue[round]] = true
+                count += 1
             }
+            round += 1
+            queues.removeAll { $0.count <= round }
         }
-        return unique.filter { picked.contains($0.key) }
+        return unique.indices.filter { picked[$0] }.map { unique[$0] }
     }
 
     static func measure(_ examples: [Example]) -> (bytes: Int64, longest: Int) {
         var bytes: Int64 = 0, longest = 0
+        var out: [UInt8] = []
         for example in examples {
-            bytes += Int64(NetJSON.write(example.json).utf8.count + 1)
+            out.removeAll(keepingCapacity: true)
+            NetJSON.write(example.json, nil, into: &out)
+            bytes += Int64(out.count + 1)
             longest = max(longest, example.messages.reduce(0) { $0 + $1.content.utf16.count })
         }
         return (bytes, longest)
@@ -1201,57 +1404,98 @@ public enum DatasetSources {
     /// The check, optionally with a held-out file of the user's own. Its conversations are then the whole held-out side: duplicates
     /// are removed across both (training first), a training conversation whose entity is also in the held-out file is removed, the
     /// size choice applies to training only, and held-out conversations that repeat a sampled training one are removed, once.
-    public static func check(_ converted: [Example], heldOutFile: [Example]?, _ options: CheckOptions) -> CheckReport {
+    public static func check(_ converted: [Example], heldOutFile: [Example]?, _ options: CheckOptions, cancel: Cancellation? = nil) throws -> CheckReport {
+        try check(files: [converted], heldOutFile: heldOutFile, options, cancel: cancel)
+    }
+
+    static func check(files: [[Example]], heldOutFile: [Example]?, _ options: CheckOptions, cancel: Cancellation?) throws -> CheckReport {
         let keep = min(max(options.keep, 2), Datasets.maxExamples)
-        var emails = 0, phones = 0
-        var unique: [(example: Example, key: String)] = [], seen = Set<String>(), fromFile = Set<String>()
-        for (index, source) in (converted + (heldOutFile ?? [])).enumerated() {
+        let convertedCount = files.reduce(0) { $0 + $1.count }
+        var emails = 0, phones = 0, index = 0, out: [UInt8] = []
+        var unique: [Unique] = [], seen = Set<Digest>(), fromFile = Set<Digest>()
+        func take(_ source: Example) throws {
+            if index & 1023 == 0 { try stopped(cancel) }
+            if index & 8191 == 8191 { try Capacity.guardMemory("The check") }
             var example = source
             for message in source.messages {
-                emails += count(email, message.content)
-                phones += count(phone, replace(email, message.content, " "))
+                let content = message.content
+                if couldHoldEmail(content) { emails += count(email, content) }
+                if couldHoldPhone(content) { phones += count(phone, withoutEmails(content, " ")) }
             }
             if options.maskPersonal {
                 example = Example(entity: source.entity, messages: source.messages.map {
-                    Message(role: $0.role, content: replace(phone, replace(email, $0.content, "[EMAIL]"), "[PHONE]"), weight: $0.weight)
+                    let masked = withoutEmails($0.content, "[EMAIL]")
+                    return Message(role: $0.role, content: couldHoldPhone(masked) ? replace(phone, masked, "[PHONE]") : masked, weight: $0.weight)
                 }, origin: source.origin)
             }
             // Two conversations with the same messages are duplicates even under different entities.
-            let key = hash(NetJSON.write(example.messagesJSON))
+            out.removeAll(keepingCapacity: true)
+            NetJSON.write(example.messagesJSON, nil, into: &out)
+            let key = Digest(SHA256.digest(out))
             if seen.insert(key).inserted {
                 unique.append((example, key))
-                if index >= converted.count { fromFile.insert(key) }
+                if index >= convertedCount { fromFile.insert(key) }
             }
+            index += 1
         }
+        for file in files + [heldOutFile ?? []] { for source in file { try pooled { try take(source) } } }
+        seen = []
         let passed = unique.count
         if let heldOutFile {
-            return checkOwn(unique, fromFile: fromFile, converted: converted.count + heldOutFile.count, passed: passed, keep: keep, emails: emails, phones: phones, seed: options.seed)
+            return try checkOwn(unique, fromFile: fromFile, converted: convertedCount + heldOutFile.count, passed: passed, keep: keep, emails: emails, phones: phones, seed: options.seed, cancel)
         }
 
         var examples = sample(unique, keep: keep, seed: options.seed).map(\.example)
+        unique = []
 
-        // A held-out conversation whose text also sits in training would make the test easier than it is.
-        var leaks = 0
-        for _ in 0..<8 {
-            let held = heldOutEntities(examples)
-            let training = Set(examples.filter { !held.contains(OKey($0.entity)) }.map(normal))
-            let before = examples.count
-            examples.removeAll { held.contains(OKey($0.entity)) && training.contains(normal($0)) }
-            leaks += before - examples.count
-            // Removing every conversation of an entity changes which entities are held out, so look again.
-            if before == examples.count || heldOutEntities(examples) == held { break }
+        // Each entity is numbered, with its place in hash order, so every round below only counts.
+        var numbers: [OKey: Int] = [:], names: [String] = []
+        var entityOf = examples.map { x -> Int in
+            if let n = numbers[OKey(x.entity)] { return n }
+            numbers[OKey(x.entity)] = names.count
+            names.append(x.entity)
+            return names.count - 1
+        }
+        numbers = [:]
+        let order = names.map { Digest(text: $0) }.enumerated().sorted { $0.element < $1.element }.map(\.offset)
+        var counts = [Int](repeating: 0, count: names.count)
+        for n in entityOf { counts[n] += 1 }
+        func heldOutEntities() -> [Bool] {
+            let present = order.filter { counts[$0] > 0 }
+            var held = [Bool](repeating: false, count: names.count)
+            for n in present.prefix(max(1, Int((Double(present.count) * 0.2).rounded(.up)))) { held[n] = true }
+            return held
         }
 
-        let heldOut = examples.isEmpty ? Set<OKey>() : heldOutEntities(examples)
-        let heldCount = examples.filter { heldOut.contains(OKey($0.entity)) }.count
+        // A held-out conversation whose text also sits in training would make the test easier than it is.
+        var leaks = 0, normals: [Digest] = []
+        normals.reserveCapacity(examples.count)
+        for example in examples { if normals.count & 1023 == 0 { try stopped(cancel) }; normals.append(normal(example)) }
+        for _ in 0..<8 {
+            let held = heldOutEntities()
+            var training = Set<Digest>()
+            for i in examples.indices where !held[entityOf[i]] { training.insert(normals[i]) }
+            let kept = examples.indices.filter { !held[entityOf[$0]] || !training.contains(normals[$0]) }
+            if kept.count == examples.count { break }
+            leaks += examples.count - kept.count
+            for i in examples.indices where held[entityOf[i]] && training.contains(normals[i]) { counts[entityOf[i]] -= 1 }
+            examples = kept.map { examples[$0] }
+            entityOf = kept.map { entityOf[$0] }
+            normals = kept.map { normals[$0] }
+            // Removing every conversation of an entity changes which entities are held out, so look again.
+            if heldOutEntities() == held { break }
+        }
+
+        let heldSide = heldOutEntities(), entityCount = counts.filter { $0 > 0 }.count
+        let heldCount = entityOf.filter { heldSide[$0] }.count
         let (bytes, longest) = measure(examples)
-        return CheckReport(examples: examples, converted: converted.count, duplicates: converted.count - passed, passed: passed, leaks: leaks, emails: emails, phones: phones,
-                           entities: Set(examples.map { OKey($0.entity) }).count, heldOutEntities: heldOut.count, training: examples.count - heldCount, heldOut: heldCount,
+        return CheckReport(examples: examples, converted: convertedCount, duplicates: convertedCount - passed, passed: passed, leaks: leaks, emails: emails, phones: phones,
+                           entities: entityCount, heldOutEntities: heldSide.filter { $0 }.count, training: examples.count - heldCount, heldOut: heldCount,
                            bytes: bytes, longestCharacters: longest)
     }
 
-    static func checkOwn(_ unique: [(example: Example, key: String)], fromFile: Set<String>, converted: Int, passed: Int, keep: Int,
-                         emails: Int, phones: Int, seed: String) -> CheckReport {
+    static func checkOwn(_ unique: [Unique], fromFile: Set<Digest>, converted: Int, passed: Int, keep: Int,
+                         emails: Int, phones: Int, seed: String, _ cancel: Cancellation?) throws -> CheckReport {
         let heldEntities = Set(unique.filter { fromFile.contains($0.key) }.map { OKey($0.example.entity) })
         var training = unique.filter { !fromFile.contains($0.key) }
         let before = training.count
@@ -1260,7 +1504,8 @@ public enum DatasetSources {
         // The size choice applies to training; the held-out file is kept whole.
         let sizeLeftOut = max(0, training.count - keep)
         training = sample(training, keep: keep, seed: seed)
-        let trainingText = Set(training.map { normal($0.example) })
+        var trainingText = Set<Digest>()
+        for (i, x) in training.enumerated() { if i & 1023 == 0 { try stopped(cancel) }; trainingText.insert(normal(x.example)) }
         var held = unique.filter { fromFile.contains($0.key) }.map(\.example)
         let heldBefore = held.count
         held.removeAll { trainingText.contains(normal($0)) }
@@ -1286,8 +1531,8 @@ public enum DatasetSources {
             : report.entities < 2 ? "Every conversation has the same entity. Choose an entity column with at least two values, or none."
             : report.ownHeldOut != nil && report.heldOut == 0 ? "No held-out conversations are left. Check the held-out file's mapping, or that it does not repeat training."
             : report.ownHeldOut != nil && report.training == 0 ? "No training conversations are left: each one shares its entity with the held-out file. In the mapping, choose an entity whose values differ between the files, or none."
-            : report.examples.count > Datasets.maxExamples ? "Training and held-out conversations together are over 50,000. Keep fewer for training."
-            : report.bytes > Int64(Datasets.maxSourceBytes) ? "The result is larger than 128 MiB. Keep fewer conversations."
+            : report.examples.count > Datasets.maxExamples ? "Training and held-out conversations together are over 1,000,000. Keep fewer for training."
+            : report.bytes > Int64(Datasets.maxSourceBytes) ? "The result is larger than 1 GiB. Keep fewer conversations."
             : nil
     }
 
@@ -1306,6 +1551,7 @@ public enum DatasetSources {
             throw DatasetError("Give the dataset a name of up to 120 characters without \\ / : * ? \" < > |.")
         }
         let rows = report.examples
+        try Capacity.requireDisk(root, report.bytes * 2)
         let dataset = Dataset(id: UUID().uuidString.lowercased(), name: name, imported: Date(), importedText: nil,
                               sourceHash: hash(sources.map(\.table.sha256).joined(separator: "\n")), examples: rows, contentHash: Datasets.contentHash(rows),
                               heldOut: report.ownHeldOut)

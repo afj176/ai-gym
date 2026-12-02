@@ -21,7 +21,10 @@ public enum SHA256 {
         public init() {}
 
         public mutating func update<S: Sequence>(_ bytes: S) where S.Element == UInt8 {
-            let data = Array(bytes)
+            if bytes.withContiguousStorageIfAvailable({ update(buffer: $0) }) == nil { Array(bytes).withUnsafeBufferPointer { update(buffer: $0) } }
+        }
+
+        mutating func update(buffer data: UnsafeBufferPointer<UInt8>) {
             length += UInt64(data.count)
             var offset = 0
             if !buffer.isEmpty {
@@ -29,38 +32,47 @@ public enum SHA256 {
                 buffer.append(contentsOf: data[0..<take])
                 offset = take
                 if buffer.count < 64 { return }
-                block(buffer, 0)
+                let full = buffer
+                full.withUnsafeBufferPointer { blocks($0) }
                 buffer.removeAll(keepingCapacity: true)
             }
-            while offset + 64 <= data.count {
-                block(data, offset)
-                offset += 64
-            }
-            buffer.append(contentsOf: data[offset...])
+            let whole = (data.count - offset) / 64 * 64
+            if whole > 0 { blocks(UnsafeBufferPointer(rebasing: data[offset..<offset + whole])) }
+            buffer.append(contentsOf: data[(offset + whole)...])
         }
 
-        mutating func block(_ chunk: [UInt8], _ o: Int) {
-            var w = [UInt32](repeating: 0, count: 64)
-            for i in 0..<16 {
-                let j = o + i * 4
-                w[i] = UInt32(chunk[j]) << 24 | UInt32(chunk[j + 1]) << 16 | UInt32(chunk[j + 2]) << 8 | UInt32(chunk[j + 3])
+        /// Hashes whole blocks without allocating for each one.
+        mutating func blocks(_ data: UnsafeBufferPointer<UInt8>) {
+            h.withUnsafeMutableBufferPointer { h in
+                SHA256.k.withUnsafeBufferPointer { k in
+                    withUnsafeTemporaryAllocation(of: UInt32.self, capacity: 64) { w in
+                        var o = 0
+                        while o < data.count {
+                            for i in 0..<16 {
+                                let j = o + i * 4
+                                w[i] = UInt32(data[j]) << 24 | UInt32(data[j + 1]) << 16 | UInt32(data[j + 2]) << 8 | UInt32(data[j + 3])
+                            }
+                            for i in 16..<64 {
+                                let s0 = w[i - 15].rotr(7) ^ w[i - 15].rotr(18) ^ (w[i - 15] >> 3)
+                                let s1 = w[i - 2].rotr(17) ^ w[i - 2].rotr(19) ^ (w[i - 2] >> 10)
+                                w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
+                            }
+                            var (a, b, c, d, e, f, g, hh) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7])
+                            for i in 0..<64 {
+                                let s1 = e.rotr(6) ^ e.rotr(11) ^ e.rotr(25)
+                                let ch = (e & f) ^ (~e & g)
+                                let t1 = hh &+ s1 &+ ch &+ k[i] &+ w[i]
+                                let s0 = a.rotr(2) ^ a.rotr(13) ^ a.rotr(22)
+                                let maj = (a & b) ^ (a & c) ^ (b & c)
+                                let t2 = s0 &+ maj
+                                hh = g; g = f; f = e; e = d &+ t1; d = c; c = b; b = a; a = t1 &+ t2
+                            }
+                            h[0] &+= a; h[1] &+= b; h[2] &+= c; h[3] &+= d; h[4] &+= e; h[5] &+= f; h[6] &+= g; h[7] &+= hh
+                            o += 64
+                        }
+                    }
+                }
             }
-            for i in 16..<64 {
-                let s0 = w[i - 15].rotr(7) ^ w[i - 15].rotr(18) ^ (w[i - 15] >> 3)
-                let s1 = w[i - 2].rotr(17) ^ w[i - 2].rotr(19) ^ (w[i - 2] >> 10)
-                w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
-            }
-            var (a, b, c, d, e, f, g, hh) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7])
-            for i in 0..<64 {
-                let s1 = e.rotr(6) ^ e.rotr(11) ^ e.rotr(25)
-                let ch = (e & f) ^ (~e & g)
-                let t1 = hh &+ s1 &+ ch &+ SHA256.k[i] &+ w[i]
-                let s0 = a.rotr(2) ^ a.rotr(13) ^ a.rotr(22)
-                let maj = (a & b) ^ (a & c) ^ (b & c)
-                let t2 = s0 &+ maj
-                (hh, g, f, e, d, c, b, a) = (g, f, e, d &+ t1, c, b, a, t1 &+ t2)
-            }
-            h[0] &+= a; h[1] &+= b; h[2] &+= c; h[3] &+= d; h[4] &+= e; h[5] &+= f; h[6] &+= g; h[7] &+= hh
         }
 
         public mutating func finish() -> [UInt8] {
@@ -69,7 +81,7 @@ public enum SHA256 {
             tail.append(0x80)
             while tail.count % 64 != 56 { tail.append(0) }
             for shift in stride(from: 56, through: 0, by: -8) { tail.append(UInt8(truncatingIfNeeded: bits >> UInt64(shift))) }
-            for start in stride(from: 0, to: tail.count, by: 64) { block(tail, start) }
+            tail.withUnsafeBufferPointer { blocks($0) }
             return h.flatMap { [UInt8($0 >> 24), UInt8(($0 >> 16) & 0xff), UInt8(($0 >> 8) & 0xff), UInt8($0 & 0xff)] }
         }
     }
@@ -81,18 +93,29 @@ public enum SHA256 {
     }
 
     /// GymFiles.Hash: upper-case hex SHA-256 of the UTF-8 text.
-    public static func hex(_ text: String) -> String { hex(bytes: Array(text.utf8)) }
+    public static func hex(_ text: String) -> String { hex(digest: digest(text.utf8)) }
 
-    public static func hex(bytes: [UInt8]) -> String {
-        digest(bytes).map { String(format: "%02X", $0) }.joined()
+    public static func hex(bytes: [UInt8]) -> String { hex(digest: digest(bytes)) }
+
+    static let digits = Array("0123456789ABCDEF".utf8)
+    static func appendHex(_ byte: UInt8, to out: inout [UInt8]) { out.append(digits[Int(byte >> 4)]); out.append(digits[Int(byte & 15)]) }
+
+    static func hex(digest: [UInt8]) -> String {
+        var out: [UInt8] = []
+        out.reserveCapacity(digest.count * 2)
+        for byte in digest { appendHex(byte, to: &out) }
+        return String(decoding: out, as: UTF8.self)
     }
 
     public static func hex(file url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
+        let file = try ByteFile(url.path)
         var hasher = Hasher()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(chunk) }
-        return hasher.finish().map { String(format: "%02X", $0) }.joined()
+        while true {
+            let count = try file.read()
+            if count == 0 { break }
+            hasher.update(file.buffer[..<count])
+        }
+        return hex(digest: hasher.finish())
     }
 }
 

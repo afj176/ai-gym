@@ -5,6 +5,7 @@ require byte-identical split, bundle text and hashes, and that Windows-saved fil
 """
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -67,6 +68,44 @@ def main() -> None:
         (root / "datasets" / "broken.json").write_text("{ not json", encoding="utf-8")
         loaded, skipped = datasets.load(root)
         check([x.id for x in loaded] == [data.id] and [x.file for x in skipped] == ["broken.json"], "unreadable files are skipped with a reason")
+        # A verified file is not read again while something holds it, and is read when it changed.
+        check(datasets.load(root)[0][0] is loaded[0], "an unchanged saved dataset is not read again")
+        file = root / "datasets" / f"{data.id}.json"
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace('"role": "user"', '"role": "User"', 1), encoding="utf-8")
+        os.utime(file, ns=(0, 10**18))  # a clock coarser than these checks would show no change
+        check(not datasets.load(root)[0], "a changed saved dataset is read again and refused")
+        check("2 GiB" in datasets._bound(), "the saved size bound is 2 GiB")
+        file.write_text(text, encoding="utf-8")
+        # The streamed reader against json, whatever the size of its pieces.
+        plain = datasets.from_json(netjson.loads(text))
+        reader = datasets._JsonReader
+        try:
+            for step in (1, 2, 7, 64):
+                datasets._JsonReader = lambda stream, step=step: reader(stream, step)
+                check(datasets._read_saved(file) == plain, f"a saved dataset is read the same {step} characters at a time")
+            for bad in ("", "[]", "{", text[:-3], text + "x", text.replace('"Name":', '"Name"'), text.replace(",", ",,", 1), text.replace('"Examples": [', '"Examples": [,')):
+                file.write_text(bad, encoding="utf-8")
+                datasets._verified.clear()
+                check(not datasets.load(root)[0], "a damaged saved dataset is skipped")
+        finally:
+            datasets._JsonReader = reader
+        limit, datasets.MAX_SAVED_BYTES = datasets.MAX_SAVED_BYTES, 100
+        file.unlink()
+        try:
+            datasets.save(root, data)
+            check(False, "a dataset over the saved size bound is refused")
+        except datasets.DatasetError as error:
+            check("size bound. Keep fewer conversations." in str(error) and sorted(p.name for p in file.parent.iterdir()) == ["broken.json"],
+                  "a dataset over the saved size bound is refused and leaves nothing behind")
+        datasets.MAX_SAVED_BYTES = limit
+        limit, datasets.MAX_EXAMPLES = datasets.MAX_EXAMPLES, 2
+        try:
+            datasets.import_jsonl(cases[0] / "input.jsonl")
+            check(False, "too many examples are refused")
+        except datasets.DatasetError as error:
+            check(str(error) == "Use at most 2 examples.", "too many examples are refused")
+        datasets.MAX_EXAMPLES = limit
         try:
             datasets.export(data, root / f"bundle-{cases[0].name}")
         except datasets.DatasetError:

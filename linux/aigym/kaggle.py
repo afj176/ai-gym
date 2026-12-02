@@ -242,7 +242,7 @@ class KaggleClient:
                     pass
 
 
-def read(path: str | Path, dataset: KaggleDataset, file: KaggleFile) -> sources.SourceTable:
+def read(path: str | Path, dataset: KaggleDataset, file: KaggleFile, cancel: web.Cancel = None) -> sources.SourceTable:
     """The downloaded file as a table named after the dataset, with where it came from."""
     name = PurePosixPath(file.name.replace("\\", "/")).name
-    return sources.named(sources.read_file(path), f"{dataset.ref} · {name}", f"Kaggle · {dataset.ref} · version {dataset.version} · {file.name}")
+    return sources.named(sources.read_file(path, cancel), f"{dataset.ref} · {name}", f"Kaggle · {dataset.ref} · version {dataset.version} · {file.name}")

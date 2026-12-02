@@ -30,6 +30,7 @@ enum ParquetChecks {
         // More rows than are read: three row groups of 100,000, cut at 200,000, also across the files of a split.
         let big = scratch.appendingPathComponent("big.parquet")
         try Data(ParquetWriter.flat([("n", false), ("text", true)], (0..<300_000).map { i -> [Any?] in [Int64(i), i % 5 == 0 ? nil : "row \(i)"] }, 100_000, codec: 1)).write(to: big)
+        DatasetSources.rowLimit = 200_000
         let cut = try DatasetSources.read(big)
         check(cut.rows.count == DatasetSources.maxParquetRows && cut.truncated && cut.rows.last![0].text == "199999" && cut.rows[5][1].rawJSON == "null" && cut.rows[6][1].text == "row 6",
               "a Parquet file of 300,000 rows is read up to 200,000 and marked as cut short")
@@ -37,6 +38,7 @@ enum ParquetChecks {
         try Data(ParquetWriter.flat([("n", false), ("text", true)], (0..<1000).map { i -> [Any?] in [Int64(i), "x"] }, 400)).write(to: small)
         let parts = try DatasetSources.readParts([small, big], label: "split", origin: "test")
         check(parts.rows.count == DatasetSources.maxParquetRows && parts.truncated && parts.rows[1000][0].text == "0", "the files of a split are read together up to 200,000 rows")
+        DatasetSources.rowLimit = DatasetSources.maxRows
         let whole = try DatasetSources.read(small)
         check(whole.rows.count == 1000 && !whole.truncated && whole.columns == ["n", "text"], "a Parquet file of several row groups is read whole")
 

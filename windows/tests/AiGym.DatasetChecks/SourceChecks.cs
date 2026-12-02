@@ -113,9 +113,38 @@ static class SourceChecks
             string filler = new('x', 400);
             for (int i = 0; i < 260000; i++) big.Write($"Question {i} {filler},\"Answer, {i}\",topic-{i % 7}\n");
         }
+        DatasetSources.TextLimit = 96 * 1024 * 1024;
         var bigTable = DatasetSources.Read(bigPath);
-        check(new FileInfo(bigPath).Length > DatasetSources.MaxTextBytes && bigTable.Truncated && bigTable.Rows.Count is > 100000 and <= DatasetSources.MaxRows && DatasetSources.Text(bigTable.Rows[^1][1]).StartsWith("Answer, ") && bigTable.Sha256.Length == 64, "a 110 MiB CSV is read from its start, marked as cut short, and ends on a whole row");
+        check(new FileInfo(bigPath).Length > DatasetSources.TextLimit && bigTable.Truncated && bigTable.Rows.Count is > 100000 and <= DatasetSources.MaxRows && DatasetSources.Text(bigTable.Rows[^1][1]).StartsWith("Answer, ") && bigTable.Sha256.Length == 64, "a 110 MiB CSV is read from its start, marked as cut short, and ends on a whole row");
+        DatasetSources.TextLimit = DatasetSources.MaxTextBytes;
+        DatasetSources.RowLimit = 5;
+        check(DatasetSources.Read(bigPath) is { Truncated: true, Rows.Count: 5 }, "a file over the row limit is cut there and says so");
+        DatasetSources.RowLimit = DatasetSources.MaxRows;
+        check(DatasetSources.Read(bigPath) is { Truncated: false, Rows.Count: 260000 }, "a 110 MiB CSV of 260,000 rows is read whole");
+
+        // Too little memory is refused with a reason, before the work and during it.
+        string Refused(Action work) { try { work(); return ""; } catch (InvalidDataException error) { return error.Message; } }
+        Capacity.Free = () => 1L << 30;
+        check(Refused(() => DatasetSources.Read(bigPath)) is var early && early.StartsWith("big.csv needs about ") && early.Contains("512 MB is available"), "a file that would not fit in memory is refused before it is read");
+        int asked = 0;
+        Capacity.Free = () => ++asked < 3 ? 64L << 30 : 0;
+        check(Refused(() => DatasetSources.Read(bigPath)).StartsWith("Reading big.csv was stopped because"), "reading stops with a reason when memory runs low");
+        Capacity.Free = Capacity.ReadFree;
+        try { Capacity.RequireDisk(root, long.MaxValue); check(false, "a full disk is refused"); } catch (IOException error) { check(error.Message.EndsWith("Nothing was saved."), "a full disk is refused before saving"); }
+        using (var stopped = new CancellationTokenSource())
+        {
+            stopped.Cancel();
+            try { DatasetSources.ReadDelimited(bigPath, ',', false, stopped.Token); check(false, "reading can be cancelled"); } catch (OperationCanceledException) { check(true, "reading can be cancelled"); }
+        }
         File.Delete(bigPath);
+        // Encodings are streamed: UTF-16 and UTF-8 marks, characters across buffer edges, and an old-Mac line ending.
+        foreach (var (encoding, label) in new (Encoding, string)[] { (new UnicodeEncoding(false, true), "UTF-16"), (new UnicodeEncoding(true, true), "UTF-16"), (new UTF8Encoding(true), "UTF-8"), (new UTF8Encoding(false), "UTF-8") })
+        {
+            string wide = Path.Combine(root, "wide.csv"), text = new string('é', 70000) + "😀 \"x\"";
+            File.WriteAllText(wide, "prompt,response\r\n\"" + text.Replace("\"", "\"\"") + "\",b\rc,d\n", encoding);
+            var read = DatasetSources.Read(wide);
+            check(read.Encoding == label && read.Rows.Count == 2 && read.Columns is ["prompt", "response"] && DatasetSources.Text(read.Rows[0][0]) == text && DatasetSources.Text(read.Rows[1][0]) == "c", "a streamed " + encoding.WebName + " file keeps every character");
+        }
 
         // Check: duplicates, masking, sampling and leaks across the split.
         GymExample Row(string entity, string question, string answer) => new(entity, [new("user", question), new("assistant", answer)]);

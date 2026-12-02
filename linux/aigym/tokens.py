@@ -14,6 +14,7 @@ import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Sequence
 
@@ -28,19 +29,23 @@ TRAINING_LENGTHS = (512, 1024, 2048, 4096)
 class TokenLengths:
     counts: tuple[int, ...]
 
+    @cached_property
+    def _sorted(self) -> list[int]:
+        return sorted(self.counts)
+
     @property
     def median(self) -> int:
-        return sorted(self.counts)[len(self.counts) // 2] if self.counts else 0
+        return self._sorted[len(self.counts) // 2] if self.counts else 0
 
     @property
     def percentile95(self) -> int:
         if not self.counts:
             return 0
-        return sorted(self.counts)[min(len(self.counts) - 1, math.ceil(len(self.counts) * .95) - 1)]
+        return self._sorted[min(len(self.counts) - 1, math.ceil(len(self.counts) * .95) - 1)]
 
     @property
     def longest(self) -> int:
-        return max(self.counts) if self.counts else 0
+        return self._sorted[-1] if self.counts else 0
 
     def over(self, limit: int) -> int:
         return sum(1 for c in self.counts if c > limit)
@@ -66,7 +71,8 @@ def count(python: str, script: str | Path, base_model: str, examples: Sequence[E
     folder.mkdir(parents=True)
     try:
         source, output = folder / "input.jsonl", folder / "counts.json"
-        source.write_text("".join(netjson.dumps({"messages": [m.to_json() for m in x.messages]}) + "\n" for x in examples), encoding="utf-8")
+        with open(source, "w", encoding="utf-8") as stream:
+            stream.writelines(netjson.dumps({"messages": [m.to_json() for m in x.messages]}) + "\n" for x in examples)
         try:
             process = children.popen([python, "-u", str(script), "--base", base_model, "--input", str(source), "--output", str(output)],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)

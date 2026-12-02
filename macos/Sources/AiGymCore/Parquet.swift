@@ -6,18 +6,18 @@ import Foundation
 
 extension DatasetSources {
     /// Rows read from one Parquet file. Larger files are read up to this many rows and marked as cut short.
-    public static let maxParquetRows = maxRows
+    public static var maxParquetRows: Int { rowLimit }
     /// Page bytes one file may unpack to while its rows are read.
     public static let maxParquetUnpackedBytes: Int64 = 1 << 30
     /// Values (one per leaf column per row, list element or null) one file may hold in the rows that are read.
     public static let maxParquetValues: Int64 = 1 << 25
 
     /// Reads the Parquet files of one split as a single table, up to `maxParquetRows` rows.
-    public static func readParts(_ urls: [URL], label: String, origin: String) throws -> SourceTable {
+    public static func readParts(_ urls: [URL], label: String, origin: String, cancel: Cancellation? = nil) throws -> SourceTable {
         var parts: [SourceTable] = [], rows = 0, truncated = false
         for url in urls {
             if rows >= maxParquetRows { truncated = true; break }
-            let part = try read(url)
+            let part = try read(url, cancel: cancel)
             if !parts.isEmpty && !part.columns.elementsEqual(parts[0].columns, by: Ordinal.same) { throw DatasetError("The files of this split do not have the same columns.") }
             parts.append(part); rows += part.rows.count; truncated = truncated || part.truncated
         }
@@ -35,7 +35,7 @@ extension DatasetSources {
                            bytes: parts.reduce(0) { $0 + $1.bytes }, columns: parts[0].columns, rows: all, truncated: truncated)
     }
 
-    static func readParquet(_ url: URL, _ bytes: Int64) throws -> SourceTable {
+    static func readParquet(_ url: URL, _ bytes: Int64, _ cancel: Cancellation? = nil) throws -> SourceTable {
         let name = url.lastPathComponent
         let sha = try SHA256.hex(file: url)
         var rows: [[SourceValue]] = []
@@ -48,6 +48,8 @@ extension DatasetSources {
                 guard let cells = (try? SourceJSON.parse(line, maxDepth: 256))?.items, cells.count == reader.columns.count else {
                     throw ParquetError(.damaged, "a row could not be written")
                 }
+                if rows.count & 1023 == 0 { try stopped(cancel) }
+                if rows.count & 8191 == 8191 { try Capacity.guardMemory("Reading " + name) }
                 rows.append(cells)
             }
         } catch let error as ParquetError {
@@ -222,7 +224,7 @@ final class ParquetReader {
                     try Self.write(&line, top[i], leaves, from, to)
                 }
                 line += "]"
-                try row(line)
+                try pooled { try row(line) }
             }
             read += need
             for leaf in leaves { leaf.def = []; leaf.rep = []; leaf.cells = []; leaf.starts = [] }
@@ -238,7 +240,14 @@ final class ParquetReader {
             try handle.seek(toOffset: UInt64(offset))
             var buffer: [UInt8] = []
             buffer.reserveCapacity(count)
-            while buffer.count < count, let chunk = try handle.read(upToCount: count - buffer.count), !chunk.isEmpty { buffer.append(contentsOf: chunk) }
+            while buffer.count < count {
+                let got = try pooled { () throws -> Int in
+                    let chunk = try handle.read(upToCount: count - buffer.count) ?? Data()
+                    buffer.append(contentsOf: chunk)
+                    return chunk.count
+                }
+                if got == 0 { break }
+            }
             if buffer.count != count { throw Self.damaged("the file is shorter than it says") }
             return buffer
         } catch let error as ParquetError { throw error } catch { throw Self.damaged("the file could not be read") }
@@ -1172,7 +1181,8 @@ extension SourceValue {
         case .undefined, .null: return "null"
         case let .bool(b): return b ? "true" : "false"
         case let .string(s): return ParquetReader.str(s)
-        case let .number(raw), let .array(_, raw), let .object(_, raw): return raw
+        case let .number(raw): return raw
+        case let .array(_, raw), let .object(_, raw): return String(raw)
         }
     }
 }

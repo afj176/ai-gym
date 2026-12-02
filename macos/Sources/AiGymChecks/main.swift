@@ -3,6 +3,7 @@ import Foundation
 
 // Contract checks for the macOS client: `swift run AiGymChecks [repo root]`.
 // Every dataset case in shared/fixtures was produced by the Windows reference.
+if try Measure.run(CommandLine.arguments) { exit(0) }
 let repo = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : FileManager.default.currentDirectoryPath + "/..")
 let fixtures = repo.appendingPathComponent("shared/fixtures/datasets")
 var checks = 0
@@ -67,6 +68,7 @@ catch is DatasetError { check(true, "existing bundle cannot be overwritten") }
 
 try WorkflowChecks.run(repo: repo, check: check)
 try SourceChecks.run(repo: repo, check: check)
+try LargeDataChecks.run(scratch: scratch, check: check)
 try ParquetChecks.run(repo: repo, scratch: scratch, check: check)
 try AddDatasetChecks.run(repo: repo, scratch: scratch, check: check)
 try TokenChecks.run(repo: repo, scratch: scratch, check: check)
