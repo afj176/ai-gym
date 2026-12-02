@@ -8,6 +8,8 @@
 #   scripts/version.sh                  print the version (fails if the platforms disagree)
 #   scripts/version.sh set 2.3.0        set all three
 #   scripts/version.sh bump patch       2.2.1 → 2.2.2 (minor → 2.3.0, major → 3.0.0); prints the new version
+#   scripts/version.sh next 2.2.1 patch the same sum for any version, without changing a file
+# A release sets these from its tag (release.yml) and does not commit them to main, where they hold an earlier number.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,17 +42,24 @@ set_all() {
   [ "$(current)" = "$1" ] || { echo "Setting $1 did not take in every file." >&2; exit 1; }
 }
 
+after() {
+  local major minor patch
+  valid "$1"
+  IFS=. read -r major minor patch <<< "$1"
+  case "$2" in
+    major) echo "$((major + 1)).0.0" ;;
+    minor) echo "$major.$((minor + 1)).0" ;;
+    patch) echo "$major.$minor.$((patch + 1))" ;;
+    *) echo "Bump major, minor or patch, not '$2'." >&2; exit 1 ;;
+  esac
+}
+
 case "${1:-}" in
   "") current ;;
   set) set_all "${2:?Give the version, for example scripts/version.sh set 2.3.0}"; current ;;
   bump)
-    IFS=. read -r major minor patch <<< "$(current)"
-    case "${2:-patch}" in
-      major) next="$((major + 1)).0.0" ;;
-      minor) next="$major.$((minor + 1)).0" ;;
-      patch) next="$major.$minor.$((patch + 1))" ;;
-      *) echo "Bump major, minor or patch, not '$2'." >&2; exit 1 ;;
-    esac
+    next="$(after "$(current)" "${2:-patch}")"
     set_all "$next"; echo "$next" ;;
+  next) after "${2:?Give the version}" "${3:-patch}" ;;
   *) echo "Use scripts/version.sh, scripts/version.sh set X.Y.Z or scripts/version.sh bump patch|minor|major." >&2; exit 1 ;;
 esac

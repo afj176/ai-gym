@@ -1,59 +1,93 @@
-# Builds AI Gym for Windows, macOS and Linux and attaches every package to one GitHub Release.
-# A merged pull request runs this through release-on-merge.yml after it bumps the version and pushes the tag.
-# It can also run from a pushed tag such as v1.2.3, or by hand from the Actions tab with a version number.
-# Each release carries versioned files plus stable-named copies, so the website's download buttons
-# can always point at releases/latest/download/<name>:
+# The path from main to a release. Every commit that reaches main is checked; when it carries a merged pull request that
+# is not labelled "release: skip", it is also packaged, installed, launched and published:
+#
+#   plan → checks ─────────────────────────────→ publish
+#        → package + launch (Windows, macOS, Linux) ↗
+#
+# Labels say how the version moves (scripts/release.sh takes the largest since the last release):
+#   release: patch   2.2.1 → 2.2.2 (the default)      release: major   2.2.1 → 3.0.0
+#   release: minor   2.2.1 → 2.3.0                    release: skip    no release of its own
+#
+# The tag and the release are made last, after everything passed. A failed run leaves nothing behind, and the next run
+# releases whatever is still unreleased. The version lives in the tag; nothing is committed to main.
+#
+# Run by hand (Actions tab) it is a rehearsal that publishes nothing, unless "publish" is ticked on main.
+# Each release carries versioned files plus stable-named copies for the website's releases/latest/download/<name> links:
 #   AiGym-Setup-x64.exe · AiGym-win-x64.zip · AiGym-macOS.dmg · AiGym-macOS.zip · AiGym-linux.tar.gz
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
     inputs:
-      version:
-        description: Version to build (for example 1.2.3)
-        required: true
-  workflow_call:
-    inputs:
-      version:
-        description: Version to build, such as 1.2.3
-        required: true
-        type: string
-      ref:
-        description: The tag to build, such as v1.2.3
-        required: true
-        type: string
+      part:
+        description: How the version moves (auto reads the labels)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      publish:
+        description: Publish the release (main only); otherwise this is a rehearsal
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+# One at a time, so two merges never take the same version. A run that is replaced while it waits loses nothing:
+# the one that replaced it releases both.
+concurrency:
+  group: release-${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) && 'main' || github.run_id }}
+  cancel-in-progress: false
 
 env:
   APP: AiGym
-  ISS: windows/packaging/AiGym.iss
 
 jobs:
-  version:
-    runs-on: ubuntu-latest
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      value: ${{ steps.version.outputs.value }}
-    steps:
-      - id: version
-        run: |
-          v="${{ inputs.version }}"; v="${v:-${GITHUB_REF_NAME#v}}"; v="${v#v}"
-          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Version must look like 1.2.3, got '$v'"; exit 1; }
-          echo "value=$v" >> "$GITHUB_OUTPUT"
-
-  windows:
-    needs: version
-    runs-on: windows-latest
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: One version on every platform
+        run: bash scripts/version.sh
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ inputs.part }}
+        # A rehearsal away from main has no merged pull request to read, so it falls back to a patch.
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ] && [ "${PART:-auto}" = auto ]; then PART=patch; fi
+          bash scripts/release.sh plan "$GITHUB_SHA" "${PART:-auto}"
+
+  checks:
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ github.sha }}
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Set the version
+        shell: bash
+        run: bash scripts/version.sh set "$VERSION"
       - name: Inno Setup
         id: inno
         shell: pwsh
@@ -62,90 +96,118 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Host }
           if (-not (Test-Path $iscc)) { throw 'Inno Setup was not found after install' }
           "path=$iscc" >> $env:GITHUB_OUTPUT
-      - name: Publish installer and portable ZIP
+      - name: Package
         shell: pwsh
-        run: ./windows/scripts/Publish.ps1 -Version ${{ needs.version.outputs.value }} -Installer -InnoCompiler '${{ steps.inno.outputs.path }}'
+        run: ./windows/scripts/Publish.ps1 -Version $env:VERSION -Installer -InnoCompiler '${{ steps.inno.outputs.path }}'
+      - name: Install and launch
+        shell: pwsh
+        run: ./windows/scripts/Test-Release.ps1 -Version $env:VERSION
       - name: Stage
         shell: pwsh
         run: |
-          $v = '${{ needs.version.outputs.value }}'
           $out = New-Item -ItemType Directory -Force release
-          $setup = "windows/artifacts/$env:APP-$v-Setup-x64.exe"; $zip = "windows/artifacts/$env:APP-$v-win-x64.zip"
-          Copy-Item $setup, $zip $out
-          Copy-Item $setup "$out/$env:APP-Setup-x64.exe"; Copy-Item $zip "$out/$env:APP-win-x64.zip"
+          foreach ($kind in 'Setup-x64.exe', 'win-x64.zip') {
+            Copy-Item "windows/artifacts/$env:APP-$env:VERSION-$kind" $out
+            Copy-Item "windows/artifacts/$env:APP-$env:VERSION-$kind" "$out/$env:APP-$kind"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: release/*
+          if-no-files-found: error
 
   macos:
-    needs: version
+    needs: plan
+    if: needs.plan.outputs.version != ''
     runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-      - name: Contract checks
-        working-directory: macos
-        run: swift run AiGymChecks "$GITHUB_WORKSPACE"
-      - name: Build the app
-        run: sh macos/scripts/build-app.sh ${{ needs.version.outputs.value }}
+      - name: Set the version
+        run: bash scripts/version.sh set "$VERSION"
+      - name: Package
+        run: sh macos/scripts/build-app.sh "$VERSION"
+      - name: Install and launch
+        run: sh macos/scripts/test-release.sh "$VERSION"
       - name: Stage
         run: |
-          v=${{ needs.version.outputs.value }}
           mkdir -p release
-          cp "macos/build/$APP-$v-macOS.zip" release/
-          cp "macos/build/$APP-$v-macOS.zip" "release/$APP-macOS.zip"
-          # The disk image is optional: build-app.sh keeps the zip when it cannot be made.
-          if [ -f "macos/build/$APP-$v-macOS.dmg" ]; then
-            cp "macos/build/$APP-$v-macOS.dmg" release/
-            cp "macos/build/$APP-$v-macOS.dmg" "release/$APP-macOS.dmg"
-          fi
+          for kind in macOS.zip macOS.dmg; do
+            # The disk image is optional: build-app.sh keeps the zip when it cannot be made.
+            if [ ! -f "macos/build/$APP-$VERSION-$kind" ] && [ "$kind" = macOS.dmg ]; then echo "::warning::No disk image"; continue; fi
+            cp "macos/build/$APP-$VERSION-$kind" release/
+            cp "macos/build/$APP-$VERSION-$kind" "release/$APP-$kind"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: macos
           path: release/*
+          if-no-files-found: error
 
   linux:
-    needs: version
+    needs: plan
+    if: needs.plan.outputs.version != ''
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
+      - name: Set the version
+        run: bash scripts/version.sh set "$VERSION"
       - name: GTK 4 and libadwaita
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11
-      - name: Checks
-        env:
-          GTK_A11Y: none
-        run: sh linux/check.sh "$RUNNER_TEMP/screenshots"
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-cantarell
       - name: Package
+        run: sh linux/package.sh "$VERSION"
+      - name: Install and launch
+        run: sh linux/test-release.sh "$VERSION"
+      - name: Stage
         run: |
-          v=${{ needs.version.outputs.value }}
-          sh linux/package.sh "$v"
           mkdir -p release
-          cp "linux/build/$APP-$v-linux.tar.gz" release/
-          cp "linux/build/$APP-$v-linux.tar.gz" "release/$APP-linux.tar.gz"
+          cp "linux/build/$APP-$VERSION-linux.tar.gz" release/
+          cp "linux/build/$APP-$VERSION-linux.tar.gz" "release/$APP-linux.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: release/*
+          if-no-files-found: error
 
-  publish:
-    needs: [version, windows, macos, linux]
-    runs-on: ubuntu-latest
+  # Everything a release needs, gathered and checked. A rehearsal stops after this.
+  ready:
+    needs: [plan, checks, windows, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: release
           merge-multiple: true
-      - name: Checksums
-        run: cd release && sha256sum * > SHA256SUMS.txt && ls -l
-      - name: Create or update the release
+      - name: Files and checksums
+        run: bash scripts/release.sh verify "${{ needs.plan.outputs.version }}" release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/*
+
+  publish:
+    needs: [plan, ready]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="v${{ needs.version.outputs.value }}"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$APP ${{ needs.version.outputs.value }}" --generate-notes --target "$GITHUB_SHA"
-          gh release upload "$tag" release/* --clobber
+        run: bash scripts/release.sh publish "${{ needs.plan.outputs.version }}" release "$GITHUB_SHA"
