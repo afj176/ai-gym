@@ -115,25 +115,25 @@ enum ShellChecks {
         do { try look.save(); check(false, "appearance saved over an unreadable file") }
         catch { check(describe(error) == "Repair appearance.json before changing appearance." && bytes("appearance.json") == Data("{ \"Theme\": \"Dark\", ".utf8),
                       "appearance changes are refused and the unreadable file is kept") }
-        look.window = WindowPlacement(x: 1, y: 2, width: 900, height: 700)
+        look.window = SavedWindowPlacement(x: 1, y: 2, width: 900, height: 700)
         look.savePlacement()
         check(bytes("appearance.json") == Data("{ \"Theme\": \"Dark\", ".utf8), "window placement is not saved over an unreadable appearance.json")
         try write("appearance.json", #"{"Theme":5}"#)
         check(Appearance.load().readError != nil, "appearance.json with the wrong types is unreadable")
         try write("appearance.json", #"{"Theme":"Dark","FontSize":15,"ReducedMotion":true,"Window":{"X":40,"Y":30,"Width":1200,"Height":800,"Maximized":true},"Palette":"Studio","Later":1}"#)
         look = Appearance.load()
-        check(look.readError == nil && look.theme == "Dark" && look.reducedMotion && look.window == WindowPlacement(x: 40, y: 30, width: 1200, height: 800, maximized: true),
+        check(look.readError == nil && look.theme == "Dark" && look.reducedMotion && look.window == SavedWindowPlacement(x: 40, y: 30, width: 1200, height: 800, maximized: true),
               "window placement is read from appearance.json")
-        look.window = WindowPlacement.tracked(look.window, frame: (0, 0, 2000, 1400), maximized: true, minimized: false)
-        check(look.window == WindowPlacement(x: 40, y: 30, width: 1200, height: 800, maximized: true), "while maximized the restored frame is kept")
-        look.window = WindowPlacement.tracked(look.window, frame: (10, 20, 1000, 700), maximized: false, minimized: false)
-        check(WindowPlacement.tracked(look.window, frame: (0, 0, 1, 1), maximized: false, minimized: true) == look.window, "a minimized window records nothing")
+        look.window = SavedWindowPlacement.tracked(look.window, frame: (0, 0, 2000, 1400), maximized: true, minimized: false)
+        check(look.window == SavedWindowPlacement(x: 40, y: 30, width: 1200, height: 800, maximized: true), "while maximized the restored frame is kept")
+        look.window = SavedWindowPlacement.tracked(look.window, frame: (10, 20, 1000, 700), maximized: false, minimized: false)
+        check(SavedWindowPlacement.tracked(look.window, frame: (0, 0, 1, 1), maximized: false, minimized: true) == look.window, "a minimized window records nothing")
         look.savePlacement()
         let saved = try Store.read("appearance.json")
         check(saved?["Window"]?["X"]?.int == 10 && saved?["Window"]?["Maximized"]?.bool == false && saved?["FontSize"]?.int == 15 && saved?["Later"]?.int == 1
               && saved?.pairs?.map(\.0) == ["Theme", "FontSize", "ReducedMotion", "Window", "Palette", "Later"], "placement is saved with the appearance, keeping Windows' fields")
-        let placed = WindowPlacement(x: 100, y: 100, width: 1000, height: 700)
-        check(placed.restorable(on: [(0, 0, 1440, 900)]) && !placed.restorable(on: [(3000, 0, 1440, 900)]) && !WindowPlacement(x: 0, y: 0, width: 300, height: 700).restorable(on: [(0, 0, 1440, 900)]),
+        let placed = SavedWindowPlacement(x: 100, y: 100, width: 1000, height: 700)
+        check(placed.restorable(on: [(0, 0, 1440, 900)]) && !placed.restorable(on: [(3000, 0, 1440, 900)]) && !SavedWindowPlacement(x: 0, y: 0, width: 300, height: 700).restorable(on: [(0, 0, 1440, 900)]),
               "a placement is restored only onto a display that still exists, and only when large enough")
 
         // ai-connections.json

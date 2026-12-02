@@ -59,8 +59,8 @@ public struct Appearance: Equatable, Sendable {
     public var theme: String = "Default"
     public var palette: String = "Studio"
     public var reducedMotion = false
-    /// Where the window was (WindowPlacement on Windows), restored at the next launch.
-    public var window: WindowPlacement?
+    /// Where the window was (SavedWindowPlacement on Windows), restored at the next launch.
+    public var window: SavedWindowPlacement?
     /// Set when appearance.json exists but could not be read ("Appearance could not be read: …"). The file is kept as it
     /// is and nothing is saved over it until it is repaired, as Windows does (preferencesReadable).
     public private(set) var readError: String?
@@ -76,7 +76,7 @@ public struct Appearance: Equatable, Sendable {
         for key in ["Theme", "Palette"] { if let v = raw[key], !v.isNull, v.string == nil { return "\(key) must be text." } }
         if let v = raw["FontSize"], v.double == nil { return "FontSize must be a number." }
         if let v = raw["ReducedMotion"], v.bool == nil { return "ReducedMotion must be true or false." }
-        if let v = raw["Window"], !v.isNull, WindowPlacement(v) == nil { return "Window must hold X, Y, Width and Height." }
+        if let v = raw["Window"], !v.isNull, SavedWindowPlacement(v) == nil { return "Window must hold X, Y, Width and Height." }
         return nil
     }
 
@@ -90,7 +90,7 @@ public struct Appearance: Equatable, Sendable {
             if let theme = raw["Theme"]?.string, ["Default", "Light", "Dark"].contains(theme) { value.theme = theme }
             value.palette = Brand.palette(raw["Palette"]?.string)?.name ?? "Studio"
             value.reducedMotion = raw["ReducedMotion"]?.bool ?? false
-            value.window = raw["Window"].flatMap(WindowPlacement.init)
+            value.window = raw["Window"].flatMap(SavedWindowPlacement.init)
             return value
         }
     }
@@ -116,9 +116,9 @@ public struct Appearance: Equatable, Sendable {
     }
 }
 
-/// WindowPlacement: the window's restored frame in screen points (top-left origin, as Windows stores it) and whether it
+/// SavedWindowPlacement: the window's restored frame in screen points (top-left origin, as Windows stores it) and whether it
 /// was maximized (zoomed). While maximized the restored frame is kept, so un-maximizing lands in the old place.
-public struct WindowPlacement: Equatable, Sendable {
+public struct SavedWindowPlacement: Equatable, Sendable {
     public var x, y, width, height: Int
     public var maximized: Bool
 
@@ -142,9 +142,9 @@ public struct WindowPlacement: Equatable, Sendable {
 
     /// TrackPlacement: a move or resize records the new frame; while maximized the previous restored frame is kept and
     /// only marked maximized; a minimized window records nothing.
-    public static func tracked(_ previous: WindowPlacement?, frame: (x: Int, y: Int, width: Int, height: Int), maximized: Bool, minimized: Bool) -> WindowPlacement? {
+    public static func tracked(_ previous: SavedWindowPlacement?, frame: (x: Int, y: Int, width: Int, height: Int), maximized: Bool, minimized: Bool) -> SavedWindowPlacement? {
         if minimized { return previous }
         if maximized, var kept = previous { kept.maximized = true; return kept }
-        return WindowPlacement(x: frame.x, y: frame.y, width: frame.width, height: frame.height, maximized: maximized)
+        return SavedWindowPlacement(x: frame.x, y: frame.y, width: frame.width, height: frame.height, maximized: maximized)
     }
 }

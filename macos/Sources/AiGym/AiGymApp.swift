@@ -444,7 +444,7 @@ struct WindowShell: NSViewRepresentable {
             let f = window.frame
             let frame = (x: Int(f.minX), y: Int(primaryHeight - f.maxY), width: Int(f.width), height: Int(f.height))
             let maximized = window.isZoomed || window.styleMask.contains(.fullScreen)
-            theme.window = WindowPlacement.tracked(theme.window, frame: frame, maximized: maximized, minimized: window.isMiniaturized)
+            theme.window = SavedWindowPlacement.tracked(theme.window, frame: frame, maximized: maximized, minimized: window.isMiniaturized)
         }
     }
 }

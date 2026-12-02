@@ -68,7 +68,7 @@ final class ThemeModel: ObservableObject {
     @Published var saveError: String?
     /// The window's placement as it moves; kept out of `appearance` so dragging the window does not redraw every view,
     /// and saved with the appearance (on every appearance change and when the window closes).
-    lazy var window: WindowPlacement? = appearance.window
+    lazy var window: SavedWindowPlacement? = appearance.window
 
     /// SavePlacement: an unreadable appearance.json is left untouched.
     func savePlacement() {
