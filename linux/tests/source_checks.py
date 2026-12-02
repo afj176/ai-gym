@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 FIXTURES = HERE.parent.parent / "shared" / "fixtures" / "sources"
 
-from aigym import datasets, netjson, sources, store, tokens  # noqa: E402
+from aigym import capacity, datasets, netjson, sources, store, tokens, web  # noqa: E402
 from aigym.datasets import Example, Message  # noqa: E402
 from aigym.sources import CheckOptions, SourceRule  # noqa: E402
 
@@ -237,28 +239,7 @@ def behaviours(root: Path) -> None:
     check(threads.examples[1].messages[1].content == "It ships tomorrow" and threads.examples[2].messages[1].content == "Here is the tracking link",
           "a message with two replies gives one conversation per reply")
 
-    # A text file over 96 MiB is read from its start, up to the row limit. Slow in Python, so opt in.
-    if os.environ.get("AIGYM_BIG_SOURCE_CHECK"):
-        big = root / "big.csv"
-        filler = "x" * 400
-        with open(big, "w", encoding="utf-8", newline="") as stream:
-            stream.write("prompt,response,topic\n")
-            for i in range(260000):
-                stream.write(f"Question {i} {filler},\"Answer, {i}\",topic-{i % 7}\n")
-        table = sources.read_file(big)
-        check(big.stat().st_size > sources.MAX_TEXT_BYTES and table.truncated and 100000 < len(table.rows) <= sources.MAX_ROWS
-              and sources.text(table.rows[-1][1]).startswith("Answer, ") and len(table.sha256) == 64, "a 110 MiB CSV is read from its start, marked as cut short, and ends on a whole row")
-        big.unlink()
-    else:
-        cut_text = "prompt,response\n" + "".join(f"q{i},a{i}\n" for i in range(5))
-        saved_limit = sources.MAX_TEXT_BYTES
-        try:
-            sources.MAX_TEXT_BYTES = len(cut_text) - 3  # ends inside the last row
-            table = sources.read_file(write(root, "cut.csv", cut_text))
-        finally:
-            sources.MAX_TEXT_BYTES = saved_limit
-        check(table.truncated and len(table.rows) == 3 and sources.text(table.rows[-1][0]) == "q2" and table.sha256 == store.sha256_hex(cut_text),
-              "a text file over the size limit is read from its start, drops its last record and hashes the whole file")
+    large_files(root, write)
 
     # Check: duplicates, masking, sampling and leaks across the split.
     def row(entity: str, question: str, answer: str) -> Example:
@@ -342,6 +323,137 @@ def behaviours(root: Path) -> None:
         except datasets.DatasetError:
             pass
     check(True, "an empty, unknown, repeated or all-entities held-out list is refused")
+
+
+def large_files(root: Path, write) -> None:
+    """Limits, memory and cancelling, with the limits lowered so that small files reach them."""
+    def refused(work) -> str:
+        try:
+            work()
+            return ""
+        except datasets.DatasetError as error:
+            return str(error)
+    check(sources.MAX_ROWS == 1_000_000 and sources.MAX_TEXT_BYTES == 1 << 30 and sources.MAX_DOCUMENT_BYTES == 96 << 20
+          and datasets.MAX_EXAMPLES == 1_000_000 and datasets.MAX_SOURCE_BYTES == 1 << 30 and datasets.MAX_SAVED_BYTES == 2 << 30,
+          "the limits are a million rows and conversations, 1 GiB of text, 2 GiB saved and a 96 MiB JSON document")
+    limits = sources.MAX_TEXT_BYTES, sources.MAX_ROWS, sources.MAX_DOCUMENT_BYTES
+    cut_text = "prompt,response\n" + "".join(f"q{i},a{i}\n" for i in range(5))
+    path = write(root, "cut.csv", cut_text)
+    sources.MAX_TEXT_BYTES = len(cut_text) - 3  # ends inside the last row
+    table = sources.read_file(path)
+    check(table.truncated and len(table.rows) == 3 and sources.text(table.rows[-1][0]) == "q2" and table.sha256 == store.sha256_hex(cut_text),
+          "a text file over the size limit is read from its start, drops its last record and hashes the whole file")
+    sources.MAX_TEXT_BYTES = 10
+    check("has no line breaks in its first" in refused(lambda: sources.read_file(path)), "a file without a line break before the limit is refused")
+    wide = root / "wide-cut.csv"
+    wide.write_bytes(cut_text.encode("utf-16"))
+    for size in (61, 62, 63):
+        sources.MAX_TEXT_BYTES = size
+        table = sources.read_file(wide)
+        check(table.truncated and table.encoding == "UTF-16" and [r[0] for r in table.rows] == ["q0"], f"a UTF-16 file cut after {size} bytes drops its last record")
+    sources.MAX_TEXT_BYTES = limits[0]
+    for count, short in ((4, True), (5, False)):
+        sources.MAX_ROWS = count
+        table = sources.read_file(path)
+        check(len(table.rows) == count and table.truncated is short, f"five rows with a limit of {count} are " + ("cut short" if short else "read whole"))
+        lines = sources.read_file(write(root, "cut.jsonl", "".join(f'{{"n":{i}}}\n' for i in range(5))))
+        array = sources.read_file(write(root, "cut.json", "[" + ",".join(f'{{"n":{i}}}' for i in range(5)) + "]"))
+        check(len(lines.rows) == len(array.rows) == count and lines.truncated is array.truncated is short, f"JSONL and JSON likewise with a limit of {count}")
+    sources.MAX_ROWS = limits[1]
+    sources.MAX_DOCUMENT_BYTES = 10
+    check("single JSON document larger than 96 MiB" in refused(lambda: sources.read_file(root / "cut.json")), "a JSON document over its limit is refused")
+    sources.MAX_DOCUMENT_BYTES = limits[2]
+
+    big = root / "big.csv"
+    filler = "x" * 400
+    rows = 260_000 if os.environ.get("AIGYM_BIG_SOURCE_CHECK") else 20_000
+    with open(big, "w", encoding="utf-8", newline="") as stream:
+        stream.write("prompt,response,topic\n")
+        for i in range(rows):
+            stream.write(f"Question {i} {filler},\"Answer, {i}\",topic-{i % 7}\n")
+    table = sources.read_file(big)
+    check(len(table.rows) == rows and not table.truncated and table.rows[-1][1] == f"Answer, {rows - 1}", f"a CSV of {rows:,} rows is read whole")
+
+    # Too little memory is refused with a reason, before the work and during it.
+    try:
+        capacity.free = lambda: capacity.RESERVE + (1 << 20)
+        check(refused(lambda: sources.read_file(big)) == f"big.csv needs about {capacity.size(big.stat().st_size * capacity.OPEN_FACTOR)} of memory, "
+              "and 1 MB is available. Close other apps, stop a running model, or split the file.", "a file that would not fit in memory is refused before it is read")
+        check(refused(lambda: datasets.import_jsonl(big)).startswith("big.csv needs about "), "so is an import")
+        looks = []
+
+        def running_out() -> int:
+            looks.append(1)
+            return 0 if len(looks) > 2 else 64 << 30
+        capacity.free = running_out
+        check(refused(lambda: sources.read_file(big)) == "Reading big.csv was stopped because this computer is almost out of memory. "
+              "Close other apps, stop a running model, or use a smaller file.", "reading stops with a reason when memory runs low")
+        capacity.free = lambda: 0
+        mapping = sources.detect(table, sources.profile(table))[0]
+        check(refused(lambda: sources.convert(table, mapping)).startswith("Turning rows into conversations was stopped"), "so does the conversion")
+        check(refused(lambda: sources.check([Example(f"e{i}", (Message("user", f"q{i}"), Message("assistant", "a"))) for i in range(9000)], CheckOptions()))
+              .startswith("The check was stopped"), "so does the check")
+        saved_root = root / "full"
+        (saved_root / "datasets").mkdir(parents=True)
+        (saved_root / "datasets" / "x.json").write_text("{" + " " * (1 << 20) + "}")
+        skipped = datasets.load(saved_root)[1]
+        check(len(skipped) == 1 and skipped[0].reason.startswith("This dataset needs about 3 MB of memory, and 0 MB is available.")
+              and (saved_root / "datasets" / "x.json").exists(), "a saved dataset that does not fit is skipped with the reason and left on disk")
+    finally:
+        capacity.free = capacity.read_free
+    check(capacity.read_free() > 0 and capacity._cgroup_free(root / "none", root / "none") == capacity.UNLIMITED, "free memory that cannot be read is unlimited")
+    group = root / "cgroup" / "a" / "b"
+    group.mkdir(parents=True)
+    for folder, limit, used in ((group, "max", 1), (group.parent, "1000", 900)):
+        (folder / "memory.max").write_text(limit + "\n")
+        (folder / "memory.current").write_text(str(used))
+    (group.parent / "memory.stat").write_text("anon 1\ninactive_file 300\n")
+    (root / "membership").write_text("0::/a/b\n")
+    check(capacity._cgroup_free(root / "cgroup", root / "membership") == 400, "a control group's limit counts, also a parent's, less the file cache it can drop")
+    try:
+        capacity.require_disk(root / "not" / "there", 1 << 62)
+        check(False, "a full disk is refused")
+    except OSError as error:
+        check(str(error).startswith("This needs about ") and str(error).endswith("Nothing was saved."), "a full disk is refused before saving")
+    check(capacity.explain(MemoryError()).startswith("This computer ran out of memory"), "running out of memory has words")
+
+    # Every step can be stopped.
+    many = [Example(f"e{i}", (Message("user", f"q{i}"), Message("assistant", "a"))) for i in range(2000)]
+    stopped = threading.Event()
+    stopped.set()
+    for label, work in (("reading", lambda: sources.read_file(big, stopped)), ("reading again", lambda: sources.read_delimited(big, ",", False, stopped)),
+                        ("converting", lambda: sources.convert(table, mapping, stopped)), ("checking", lambda: sources.check(many, CheckOptions(), None, stopped))):
+        try:
+            work()
+            check(False, label + " can be stopped")
+        except web.Cancelled:
+            check(True, label + " can be stopped")
+    big.unlink()
+
+    # Encodings are streamed: byte order marks, characters and line ends across buffer edges, and old-Mac line ends.
+    long = "é" * 70000 + "😀 \"x\""
+    for codec, mark, label in (("utf-16-le", b"\xff\xfe", "UTF-16"), ("utf-16-be", b"\xfe\xff", "UTF-16"), ("utf-8", b"\xef\xbb\xbf", "UTF-8"), ("utf-8", b"", "UTF-8")):
+        path = root / "wide.csv"
+        path.write_bytes(mark + ('prompt,response\r\n"' + long.replace('"', '""') + '",b\rc,d\n').encode(codec))
+        read = sources.read_file(path)
+        check(read.encoding == label and read.columns == ["prompt", "response"] and [list(r) for r in read.rows] == [[long, "b"], ["c", "d"]],
+              f"a streamed {codec} file {'with' if mark else 'without'} a mark keeps every character")
+    path = root / "latin.csv"
+    path.write_bytes(b"prompt,response\n" + b"a,b\n" * 400_000 + b"caf\xe9,c\n")
+    read = sources.read_file(path)
+    check(read.encoding == "Latin-1" and read.rows[-1] == ("café", "c") and len(read.rows) == 400_001, "a byte that is not UTF-8 late in a file makes it Latin-1")
+    quotes = 'a,b\n"' + '""' * (1 << 20) + '",c\r' + "d,e\r" * 300_000
+    read = sources.read_file(write(root, "quotes.csv", quotes))
+    check(len(read.rows) == 300_001 and read.rows[0][0] == '"' * (1 << 20) and read.rows[-1] == ("d", "e"), "quotes and line ends that meet a buffer's edge are read together")
+
+    # One huge entity beside many small ones: the deal is the same, and does not go round the emptied ones again and again.
+    skewed = [Example("huge", (Message("user", f"h{i}"), Message("assistant", "a"))) for i in range(30_000)]
+    skewed += [Example(f"small {i}", (Message("user", f"s{i}"), Message("assistant", "a"))) for i in range(30_000)]
+    started = time.monotonic()
+    report = sources.check(skewed, CheckOptions(keep=50_000))
+    check(report.entities == 30_001 and sum(x.entity == "huge" for x in report.examples) == 20_000 and time.monotonic() - started < 60,
+          "sampling with one huge entity takes every small one and fills up from it")
+    check(not hasattr(many[0], "__dict__") and not hasattr(many[0].messages[0], "__dict__"), "conversations and messages carry no dictionary")
 
 
 def token_checks(root: Path) -> None:

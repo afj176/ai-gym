@@ -19,22 +19,97 @@ public static class GymFiles
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp=path+"."+Guid.NewGuid()+".tmp";
-        try { File.WriteAllText(temp,JsonSerializer.Serialize(value,new JsonSerializerOptions{WriteIndented=true}),new UTF8Encoding(false)); File.Move(temp,path,true); }
+        try { using(var stream=File.Create(temp))JsonSerializer.Serialize(stream,value,Indented); File.Move(temp,path,true); }
         finally { if(File.Exists(temp))File.Delete(temp); }
+    }
+    static readonly JsonSerializerOptions Indented=new(){WriteIndented=true};
+    /// <summary>The hash of a value's compact JSON, written straight into the hash so a large dataset is never held as one string.</summary>
+    public static string HashJson<T>(T value)
+    {
+        using var sha=SHA256.Create();
+        using(var stream=new CryptoStream(Stream.Null,sha,CryptoStreamMode.Write))JsonSerializer.Serialize(stream,value);
+        return Convert.ToHexString(sha.Hash!);
+    }
+    public static string HashFile(string path){using var stream=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(stream));}
+    /// <summary>The text between line feeds, one line at a time. When a hash is given it receives the whole text as UTF-8.</summary>
+    public static IEnumerable<string> Lines(TextReader reader,IncrementalHash? hash=null)
+    {
+        var buffer=new char[1<<16];var line=new StringBuilder();var encoder=new UTF8Encoding(false).GetEncoder();var bytes=new byte[Encoding.UTF8.GetMaxByteCount(buffer.Length+1)];
+        for(int count;(count=reader.Read(buffer,0,buffer.Length))>0;)
+        {
+            if(hash!=null)hash.AppendData(bytes,0,encoder.GetBytes(buffer,0,count,bytes,0,false));
+            int start=0;
+            for(int i;start<count&&(i=Array.IndexOf(buffer,'\n',start,count-start))>=0;start=i+1)
+            {
+                line.Append(buffer,start,i-start);yield return line.ToString();line.Clear();
+            }
+            line.Append(buffer,start,count-start);
+        }
+        if(hash!=null)hash.AppendData(bytes,0,encoder.GetBytes(buffer,0,0,bytes,0,true));
+        yield return line.ToString();
     }
     public static string Hash(string text)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }
+/// <summary>Refuses work that this computer's free memory or disk cannot hold, with a reason, instead of running out part way.</summary>
+public static class Capacity
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct MemoryStatus { public uint Length,Load; public ulong TotalPhysical,FreePhysical,TotalCommit,FreeCommit,TotalVirtual,FreeVirtual,FreeExtended; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+    /// <summary>Left free for the rest of the computer.</summary>
+    public const long Reserve=512L<<20;
+    /// <summary>Memory needed to open and map a text file, and to load a saved dataset, as multiples of the file's size.</summary>
+    public const int OpenFactor=7,LoadFactor=3;
+    /// <summary>Free memory in bytes. Replaceable by the checks.</summary>
+    public static Func<long> Free {get;set;}=ReadFree;
+    public static long ReadFree()
+    {
+        if(!OperatingSystem.IsWindows())return long.MaxValue;
+        var status=new MemoryStatus{Length=(uint)System.Runtime.InteropServices.Marshal.SizeOf<MemoryStatus>()};
+        return GlobalMemoryStatusEx(ref status)?(long)Math.Min(status.FreePhysical,status.FreeCommit):long.MaxValue;
+    }
+    public static string Size(long bytes)=>bytes>=1L<<30?string.Create(System.Globalization.CultureInfo.InvariantCulture,$"{bytes/(double)(1L<<30):0.0} GB"):$"{Math.Max(0,bytes>>20)} MB";
+    /// <summary>Before starting: the estimate must fit in free memory with the reserve left over.</summary>
+    public static void Require(string what,long bytes)
+    {
+        long free=Free();
+        if(free-Reserve>=bytes)return;
+        throw new InvalidDataException($"{what} needs about {Size(bytes)} of memory, and {Size(Math.Max(0,free-Reserve))} is available. Close other apps, stop a running model, or split the file.");
+    }
+    /// <summary>During long work: stops while there is still memory to say so.</summary>
+    public static void Guard(string what)
+    {
+        if(Free()>=Reserve/2)return;
+        GC.Collect();
+        if(Free()>=Reserve/2)return;
+        throw new InvalidDataException($"{what} was stopped because this computer is almost out of memory. Close other apps, stop a running model, or use a smaller file.");
+    }
+    public static void RequireDisk(string folder,long bytes)
+    {
+        long free;
+        try { free=new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).AvailableFreeSpace; }
+        catch(Exception error) when(error is ArgumentException or IOException or UnauthorizedAccessException) { return; }
+        if(free<bytes)throw new IOException($"This needs about {Size(bytes)} of disk space, and {Size(free)} is free. Nothing was saved.");
+    }
+}
 public static class GymDatasets
 {
-    public const int MaxExamples=50000;
-    public const long MaxSourceBytes=128L*1024*1024,MaxSavedBytes=256L*1024*1024;
+    public const int MaxExamples=1000000;
+    public const long MaxSourceBytes=1L<<30,MaxSavedBytes=2L<<30;
+    // Pages list datasets often. A file that has not changed since it was verified is not read again while something still holds it.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string,(long Length,DateTime Written,WeakReference<GymDataset> Data)> verified=new(StringComparer.OrdinalIgnoreCase);
     public static GymDataset Import(string path)
     {
-        if(new FileInfo(path).Length>MaxSourceBytes)throw new InvalidDataException("Dataset exceeds 128 MiB.");
-        var text=File.ReadAllText(path);var examples=new List<GymExample>();
-        foreach(var line in text.Split('\n').Where(x=>!string.IsNullOrWhiteSpace(x)))
+        long length=new FileInfo(path).Length;
+        if(length>MaxSourceBytes)throw new InvalidDataException("Dataset exceeds 1 GiB.");
+        Capacity.Require(Path.GetFileName(path),length*Capacity.LoadFactor);
+        var examples=new List<GymExample>();int number=0;
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);using var reader=new StreamReader(path);
+        foreach(var line in GymFiles.Lines(reader,hash))
         {
-            if(examples.Count>=MaxExamples)throw new InvalidDataException("Use at most 50,000 examples.");
+            if((++number&8191)==0)Capacity.Guard("Reading "+Path.GetFileName(path));
+            if(string.IsNullOrWhiteSpace(line))continue;
+            if(examples.Count>=MaxExamples)throw new InvalidDataException("Use at most 1,000,000 examples.");
             GymExample row;
             try { row=JsonSerializer.Deserialize<GymExample>(line)??throw new InvalidDataException("Empty example."); }
             // A raw parser message ("'M' is an invalid start of a value") does not tell the user which file or line is wrong.
@@ -45,12 +120,12 @@ public static class GymDatasets
         }
         if(examples.Count<2||examples.Select(x=>x.entity).Distinct(StringComparer.Ordinal).Count()<2)throw new InvalidDataException("Use at least two examples from distinct entities.");
         var rows=examples.ToArray();
-        var dataset=new GymDataset(Guid.NewGuid(),Path.GetFileNameWithoutExtension(path),DateTimeOffset.UtcNow,GymFiles.Hash(text),rows,GymFiles.Hash(JsonSerializer.Serialize(rows)));
+        var dataset=new GymDataset(Guid.NewGuid(),Path.GetFileNameWithoutExtension(path),DateTimeOffset.UtcNow,Convert.ToHexString(hash.GetHashAndReset()),rows,GymFiles.HashJson(rows));
         return dataset;
     }
     public static void Validate(GymDataset dataset)
     {
-        if(dataset.Id==Guid.Empty||dataset.Name is null||dataset.SourceHash is null||dataset.Examples is not {Length:>=2 and <=MaxExamples}||dataset.Examples.Any(x=>x?.entity is null||x.messages is null||x.messages.Any(m=>m?.role is null||m.content is null))||dataset.ContentHash!=GymFiles.Hash(JsonSerializer.Serialize(dataset.Examples)))throw new InvalidDataException("Saved dataset content changed or is invalid. Re-import the reviewed source.");
+        if(dataset.Id==Guid.Empty||dataset.Name is null||dataset.SourceHash is null||dataset.Examples is not {Length:>=2 and <=MaxExamples}||dataset.Examples.Any(x=>x?.entity is null||x.messages is null||x.messages.Any(m=>m?.role is null||m.content is null))||dataset.ContentHash!=GymFiles.HashJson(dataset.Examples))throw new InvalidDataException("Saved dataset content changed or is invalid. Re-import the reviewed source.");
         if(dataset.HeldOut is { } held)
         {
             var entities=dataset.Examples.Select(x=>x.entity).ToHashSet(StringComparer.Ordinal);
@@ -58,7 +133,15 @@ public static class GymDatasets
                 throw new InvalidDataException("The saved dataset's held-out list does not match its conversations. Re-import the reviewed source.");
         }
     }
-    public static void Save(string root,GymDataset dataset){Validate(dataset);GymFiles.Atomic(Path.Combine(root,"datasets",dataset.Id+".json"),dataset);}
+    public static void Save(string root,GymDataset dataset)
+    {
+        Validate(dataset);
+        var path=Path.Combine(root,"datasets",dataset.Id+".json");
+        GymFiles.Atomic(path,dataset);
+        if(new FileInfo(path).Length>MaxSavedBytes){File.Delete(path);throw new InvalidDataException("The saved dataset would exceed its 2 GiB size bound. Keep fewer conversations.");}
+        Remember(path,dataset);
+    }
+    static void Remember(string path,GymDataset dataset){var info=new FileInfo(path);verified[path]=(info.Length,info.LastWriteTimeUtc,new(dataset));}
     /// <summary>Valid saved datasets. Files that cannot be read are skipped and stay on disk; see <see cref="Load"/>.</summary>
     public static IEnumerable<GymDataset> List(string root)=>Load(root).Datasets;
     /// <summary>Reads every saved dataset. One unreadable file never hides the others: it is left untouched and reported with its reason.</summary>
@@ -70,11 +153,15 @@ public static class GymDatasets
         {
             try
             {
-                if(new FileInfo(file).Length>MaxSavedBytes)throw new InvalidDataException("Saved dataset exceeds its 256 MiB size bound.");
-                var dataset=JsonSerializer.Deserialize<GymDataset>(File.ReadAllText(file))??throw new InvalidDataException("The file holds no dataset.");
-                Validate(dataset);datasets.Add(dataset);
+                var info=new FileInfo(file);
+                if(info.Length>MaxSavedBytes)throw new InvalidDataException("Saved dataset exceeds its 2 GiB size bound.");
+                if(verified.TryGetValue(file,out var known)&&known.Length==info.Length&&known.Written==info.LastWriteTimeUtc&&known.Data.TryGetTarget(out var held)){datasets.Add(held);continue;}
+                Capacity.Require("This dataset",info.Length*Capacity.LoadFactor);
+                GymDataset dataset;
+                using(var stream=File.OpenRead(file))dataset=JsonSerializer.Deserialize<GymDataset>(stream)??throw new InvalidDataException("The file holds no dataset.");
+                Validate(dataset);Remember(file,dataset);datasets.Add(dataset);
             }
-            catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or OutOfMemoryException)
             {
                 skipped.Add(new(Path.GetFileName(file),error.Message));
             }
@@ -84,7 +171,8 @@ public static class GymDatasets
     /// <summary>The held-out entities: the dataset's own list when it has one, otherwise the first ceil(20%) by entity hash.</summary>
     public static HashSet<string> HeldOut(GymDataset data)=>data.HeldOut is { } own?own.ToHashSet(StringComparer.Ordinal):data.Examples.Select(x=>x.entity).Distinct(StringComparer.Ordinal).OrderBy(GymFiles.Hash,StringComparer.Ordinal).Take(Math.Max(1,(int)Math.Ceiling(data.Examples.Select(x=>x.entity).Distinct(StringComparer.Ordinal).Count()*.2))).ToHashSet(StringComparer.Ordinal);
     /// <summary>The exact text of train.jsonl or evaluation.jsonl: compact {"messages":[...]} rows in dataset order, each followed by LF.</summary>
-    public static string BundleLines(GymDataset data,HashSet<string> held,bool evaluation)=>string.Concat(data.Examples.Where(x=>held.Contains(x.entity)==evaluation).Select(x=>JsonSerializer.Serialize(new{messages=x.messages})+"\n"));
+    public static string BundleLines(GymDataset data,HashSet<string> held,bool evaluation)=>string.Concat(BundleRows(data,held,evaluation));
+    static IEnumerable<string> BundleRows(GymDataset data,HashSet<string> held,bool evaluation)=>data.Examples.Where(x=>held.Contains(x.entity)==evaluation).Select(x=>JsonSerializer.Serialize(new{messages=x.messages})+"\n");
     public static void Export(GymDataset data,string destination)
     {
         Validate(data);
@@ -96,8 +184,11 @@ public static class GymDatasets
         {
             var held=HeldOut(data);
             // One conversation per line, each ending in LF on every platform, so bundles hash the same wherever they are exported.
-            foreach(var split in new[]{"train","evaluation"})File.WriteAllText(Path.Combine(stage,split+".jsonl"),BundleLines(data,held,split=="evaluation"),new UTF8Encoding(false));
-            GymFiles.Atomic(Path.Combine(stage,"manifest.json"),new{Version=1,Kind="ai-gym-training-handoff",data.Id,data.Name,data.SourceHash,CreatedUtc=DateTimeOffset.UtcNow,SplitPolicy=data.HeldOut is null?"Exact entity SHA-256 order; first ceil(20%) held out. Semantic duplicates require review.":"The entities of a held-out file the user supplied. Semantic duplicates require review.",Examples=data.Examples.Select(x=>new{EntityHash=GymFiles.Hash(x.entity),Split=held.Contains(x.entity)?"evaluation":"train"}),Files=new{TrainSha256=GymFiles.Hash(File.ReadAllText(Path.Combine(stage,"train.jsonl"))),EvaluationSha256=GymFiles.Hash(File.ReadAllText(Path.Combine(stage,"evaluation.jsonl")))}});
+            foreach(var split in new[]{"train","evaluation"}){
+                using var writer=new StreamWriter(Path.Combine(stage,split+".jsonl"),false,new UTF8Encoding(false));
+                foreach(var row in BundleRows(data,held,split=="evaluation"))writer.Write(row);
+            }
+            GymFiles.Atomic(Path.Combine(stage,"manifest.json"),new{Version=1,Kind="ai-gym-training-handoff",data.Id,data.Name,data.SourceHash,CreatedUtc=DateTimeOffset.UtcNow,SplitPolicy=data.HeldOut is null?"Exact entity SHA-256 order; first ceil(20%) held out. Semantic duplicates require review.":"The entities of a held-out file the user supplied. Semantic duplicates require review.",Examples=data.Examples.Select(x=>new{EntityHash=GymFiles.Hash(x.entity),Split=held.Contains(x.entity)?"evaluation":"train"}),Files=new{TrainSha256=GymFiles.HashFile(Path.Combine(stage,"train.jsonl")),EvaluationSha256=GymFiles.HashFile(Path.Combine(stage,"evaluation.jsonl"))}});
             Directory.Move(stage,destination);
         }
         finally { if(Directory.Exists(stage))Directory.Delete(stage,true); }

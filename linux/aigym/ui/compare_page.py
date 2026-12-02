@@ -11,11 +11,11 @@ from datetime import datetime
 
 from gi.repository import Gtk, Pango
 
-from .. import charts, compare, connections, datasets, store
+from .. import capacity, charts, compare, connections, datasets, store
 from .add_dataset import TwoPane
 from .chart_view import ChartView
 from .common import (Notice, Pose, box, button, card, clear, dropdown, empty_state, eyebrow, heading, muted, on_main, page,
-                     pill, row, set_dropdown, state_tone)
+                     pill, row, run_async, set_dropdown, state_tone)
 from .values import stat_tile, value_row
 
 LATENCY_CHART = charts.Definition(kind="Bar", x="example", values=("baseline", "candidate"), aggregate="Sum", axis="Category", sort="Result order",
@@ -40,7 +40,7 @@ def why_not(busy: bool, comparing: bool, connection_count: int, dataset_count: i
 
 def dataset_fact(data: datasets.Dataset) -> str:
     held = datasets.held_out(data)
-    count = sum(1 for x in data.examples if x.entity in held)
+    count = data.fact("held examples", lambda: sum(1 for x in data.examples if x.entity in held))
     return f"{count:,} held-out examples from {len(held):,} entities · {min(compare.MAX_PROMPTS, count):,} will be sent to each model."
 
 
@@ -68,7 +68,7 @@ def finish_pill(reason: str | None) -> tuple[str, str] | None:
 def build(window):
     notice = Notice()
     state = {"connections": [], "datasets": [], "evidence": [], "running": None, "candidate": None, "dataset": None,
-             "opened": None, "example": 0, "shown": None, "updating": False}
+             "opened": None, "example": 0, "shown": None, "updating": False, "loads": 0}
     baseline_box = dropdown([])
     candidate_box = dropdown([])
     dataset_box = dropdown([])
@@ -315,34 +315,52 @@ def build(window):
 
     def refresh() -> None:
         keep_a, keep_b = selected_connection(baseline_box), selected_connection(candidate_box)
-        keep_data = selected_dataset()
         try:
             state["connections"] = connections.load()
         except (OSError, ValueError) as error:
             notice.show(str(error), "error")
             state["connections"] = []
-        state["datasets"] = sorted(datasets.load(store.root())[0], key=lambda d: d.imported, reverse=True)
         state["updating"] = True
         set_dropdown(baseline_box, [c.display_name + f" · {c.model}" for c in state["connections"]] or ["No saved connections"])
         set_dropdown(candidate_box, [c.display_name + f" · {c.model}" for c in state["connections"]] or ["No saved connections"])
-        set_dropdown(dataset_box, [d.name for d in state["datasets"]] or ["No saved datasets"])
         choose(baseline_box, state["connections"], keep_a.id if keep_a else None)
         choose(candidate_box, state["connections"], keep_b.id if keep_b else None)
-        choose(dataset_box, state["datasets"], keep_data.id if keep_data else None)
         if state["candidate"]:
             choose(candidate_box, state["connections"], state["candidate"])
             state["candidate"] = None
-        if state["dataset"]:
-            choose(dataset_box, state["datasets"], state["dataset"])
-            state["dataset"] = None
         state["updating"] = False
+        load_datasets()
         index = saved_box.get_selected()
         keep_saved = str(state["evidence"][index].path) if 0 <= index < len(state["evidence"]) else None
         fill_saved(keep_saved)
         if keep_saved and state["running"] is None:
             saved_chosen()
-        show_fact()
         update_actions()
+
+    def load_datasets() -> None:
+        """A large dataset takes a while to read, so the list is filled when it arrives; a newer refresh makes an older one stale."""
+        state["loads"] += 1
+        load = state["loads"]
+
+        def work() -> list[datasets.Dataset]:
+            found = sorted(datasets.load(store.root())[0], key=lambda d: d.imported, reverse=True)
+            for data in found:
+                dataset_fact(data)
+            return found
+
+        def done(found: list[datasets.Dataset]) -> None:
+            if load != state["loads"]:
+                return
+            keep_data = selected_dataset()
+            state["datasets"] = found
+            state["updating"] = True
+            set_dropdown(dataset_box, [d.name for d in found] or ["No saved datasets"])
+            choose(dataset_box, found, state["dataset"] or (keep_data.id if keep_data else None))
+            state["dataset"] = None
+            state["updating"] = False
+            show_fact()
+            update_actions()
+        run_async(work, done, lambda error: notice.show(capacity.explain(error), "error"))
 
     def run() -> None:
         a, b, data = selected_connection(baseline_box), selected_connection(candidate_box), selected_dataset()

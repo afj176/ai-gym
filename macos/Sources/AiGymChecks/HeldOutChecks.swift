@@ -26,19 +26,19 @@ enum HeldOutChecks {
         trainSide.append(row("topic-0", "Copied question", "Copied answer"))
         let testSide = [row("exam-1", "Exam question 1", "Exam answer 1"), row("exam-2", "Exam question 2", "Exam answer 2"),
                         row("exam-2", "copied QUESTION", "copied answer"), row("exam-3", "Train question 3", "Train answer 3")]
-        let own = DatasetSources.check(trainSide, heldOutFile: testSide, CheckOptions(keep: 1000))
+        let own = try DatasetSources.check(trainSide, heldOutFile: testSide, CheckOptions(keep: 1000))
         check(own.ownHeldOut == ["exam-1", "exam-2"] && own.heldOut == 2 && own.sameEntity == 1 && own.duplicates == 1 && own.leaks == 1 && own.training == 41
               && own.examples.prefix(own.training).allSatisfy { !$0.entity.hasPrefix("exam") } && own.examples.dropFirst(own.training).allSatisfy { $0.entity.hasPrefix("exam") },
               "held-out file: its conversations are the held-out side, shared entities leave training, and duplicates and copies are removed")
-        let ownSample = DatasetSources.check(trainSide, heldOutFile: testSide, CheckOptions(keep: 20))
+        let ownSample = try DatasetSources.check(trainSide, heldOutFile: testSide, CheckOptions(keep: 20))
         check(ownSample.training == 20 && ownSample.ownHeldOut?.count == 2 && ownSample.sizeLeftOut == 21, "held-out file: the size choice applies to training; the held-out file is kept whole")
-        let empty = DatasetSources.check(trainSide, heldOutFile: [row("exam-9", "Train question 1", "Train answer 1")], CheckOptions())
+        let empty = try DatasetSources.check(trainSide, heldOutFile: [row("exam-9", "Train question 1", "Train answer 1")], CheckOptions())
         check(DatasetSources.blocker(empty) == "No held-out conversations are left. Check the held-out file's mapping, or that it does not repeat training.",
               "held-out file: a held-out file with nothing left explains why it cannot be saved")
-        let noTraining = DatasetSources.check([row("exam-1", "Q1", "A1"), row("exam-2", "Q2", "A2")], heldOutFile: [row("exam-1", "Q3", "A3"), row("exam-2", "Q4", "A4")], CheckOptions())
+        let noTraining = try DatasetSources.check([row("exam-1", "Q1", "A1"), row("exam-2", "Q2", "A2")], heldOutFile: [row("exam-1", "Q3", "A3"), row("exam-2", "Q4", "A4")], CheckOptions())
         check(DatasetSources.blocker(noTraining)?.hasPrefix("No training conversations are left: each one shares its entity with the held-out file.") == true,
               "held-out file: no training left explains why it cannot be saved")
-        let plain = DatasetSources.check(trainSide, CheckOptions())
+        let plain = try DatasetSources.check(trainSide, CheckOptions())
         check(plain.ownHeldOut == nil && plain.sameEntity == 0 && plain.sizeLeftOut == 0 && plain.heldOutEntities == 1, "the 80/20 check is unchanged and has no held-out list")
 
         // The Add dataset session: choose the split, the file, then save.

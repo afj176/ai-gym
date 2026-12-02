@@ -63,17 +63,9 @@ def _word_char(ch: str) -> bool:
 
 def normal(text: str) -> str:
     """Lower case with every run of characters that are not letters or digits as one space."""
-    out: list[str] = []
-    gap = False
-    for ch in text:
-        if _word_char(ch):
-            if gap and out:
-                out.append(" ")
-            out.append(sources._lower_char(ch))  # noqa: SLF001
-            gap = False
-        else:
-            gap = True
-    return "".join(out)
+    if text.isascii():
+        return " ".join(sources._ASCII_LETTERS.findall(text)).lower()  # noqa: SLF001
+    return "".join([sources._lower_char(ch) for ch in " ".join(sources._letters().findall(text))])  # noqa: SLF001
 
 
 def similarity(a: str, b: str) -> float:
@@ -100,10 +92,18 @@ def _messages_hash(example: datasets.Example) -> str:
 def seeds(data: datasets.Dataset, options: Options) -> list[int]:
     """The conversations to rewrite, as indexes into the dataset: training side only, never generated rows,
     ordered by a hash of the seed so the same choice is made every time."""
-    held = datasets.held_out(data)
-    chosen = [i for i, x in enumerate(data.examples) if x.entity not in held and x.origin != "generated" and user_turn(x) >= 0]
-    chosen.sort(key=lambda i: _hash(options.seed + "\n" + _messages_hash(data.examples[i])))
-    return chosen[:min(max(options.conversations, 1), MAX_CONVERSATIONS)]
+    def order() -> list[int]:
+        held = datasets.held_out(data)
+        chosen = [i for i, x in enumerate(data.examples) if x.entity not in held and x.origin != "generated" and user_turn(x) >= 0]
+        chosen.sort(key=lambda i: _hash(options.seed + "\n" + _messages_hash(data.examples[i])))
+        return chosen[:MAX_CONVERSATIONS]
+    # The screen asks at every change of a setting, and only the number asked for changes.
+    return data.fact("seeds " + options.seed, order)[:min(max(options.conversations, 1), MAX_CONVERSATIONS)]
+
+
+def questions(data: datasets.Dataset) -> frozenset[str]:
+    """The normalised opening messages of the whole dataset, worked out once however many conversations are rewritten."""
+    return data.fact("questions", lambda: frozenset(normal(x.messages[user_turn(x)].content) for x in data.examples if user_turn(x) >= 0))
 
 
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
@@ -153,9 +153,8 @@ def rewrite(data: datasets.Dataset, chosen: list[int], options: Options, ask: As
     anything the model itself scores below 4 of 5 for keeping the same meaning and facts."""
     per = min(max(options.per_conversation, 1), MAX_PER_CONVERSATION)
     instructions = instructions_of(options)
-    known = {normal(x.messages[user_turn(x)].content) for x in data.examples if user_turn(x) >= 0}
-    for text in already_written or []:
-        known.add(normal(text))
+    existing = questions(data)
+    known = {normal(text) for text in already_written or []}
     items: list[Item] = []
     for done, index in enumerate(chosen):
         if cancelled is not None and cancelled.is_set():
@@ -187,7 +186,7 @@ def rewrite(data: datasets.Dataset, chosen: list[int], options: Options, ask: As
             if same >= 0.9:
                 items.append(item("Near-copy", f"{_percent(same)}% the same words as the original."))
                 continue
-            if plain in known:
+            if plain in known or plain in existing:
                 items.append(item("Near-copy", "The same as a message already in the dataset or another rewrite."))
                 continue
             known.add(plain)
@@ -234,7 +233,7 @@ def build(data: datasets.Dataset, items: Iterable[Item], name: str) -> datasets.
         raise DatasetError("No rewrites are marked to keep.")
     rows = tuple(data.examples) + tuple(added)
     if len(rows) > datasets.MAX_EXAMPLES:
-        raise DatasetError("The result would hold more than 50,000 conversations. Keep fewer rewrites.")
+        raise DatasetError(f"The result would hold more than {datasets.MAX_EXAMPLES:,} conversations. Keep fewer rewrites.")
     name = sources.trim(name)
     if not 0 < netjson.utf16_length(name) <= 120 or any(ch in sources._INVALID_NAME for ch in name):  # noqa: SLF001
         raise DatasetError('Give the dataset a name of up to 120 characters without \\ / : * ? " < > |.')

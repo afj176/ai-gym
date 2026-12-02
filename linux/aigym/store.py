@@ -6,7 +6,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from . import netjson
 
@@ -40,11 +40,17 @@ def sha256_file(path: Path) -> str:
 
 
 def atomic_write_text(path: Path, text: str) -> None:
+    atomic_write(path, (text,))
+
+
+def atomic_write(path: Path, pieces: Iterable[str]) -> None:
+    """Text written piece by piece beside its target and renamed into place when complete."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.{uuid.uuid4()}.tmp")
     try:
         with open(temp, "w", encoding="utf-8", newline="") as stream:
-            stream.write(text)
+            for piece in pieces:
+                stream.write(piece)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp, path)
@@ -55,7 +61,7 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 def atomic_json(path: Path, value: Any) -> None:
     """GymFiles.Atomic: indented JSON, UTF-8 without BOM, renamed into place."""
-    atomic_write_text(path, netjson.dumps(value, indent=True))
+    atomic_write(path, netjson.chunks(value, indent=True))
 
 
 def read_json(name: str, default: Any = None) -> Any:

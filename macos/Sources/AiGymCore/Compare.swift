@@ -44,8 +44,7 @@ public enum Compare {
     }
 
     public static func prompts(_ dataset: Dataset) -> [Example] {
-        let held = Datasets.heldOut(dataset)
-        return Array(dataset.examples.filter { held.contains($0.entity) }.prefix(maxPrompts))
+        Datasets.split(dataset).heldOut.prefix(maxPrompts).map { dataset.examples[Int($0)] }
     }
 
     static func side(_ c: Connection) -> JSON { .object([("Id", .verbatim(c.id)), ("Model", .string(c.model)), ("Endpoint", .string(c.endpoint))]) }
@@ -127,8 +126,7 @@ public enum CompareLab {
     public static func showSetupLinks(busy: Bool, connections: Int, datasets: Int) -> Bool { !busy && (connections < 2 || datasets == 0) }
 
     public static func datasetFact(_ dataset: Dataset) -> String {
-        let held = Datasets.heldOut(dataset)
-        let count = dataset.examples.filter { held.contains($0.entity) }.count
+        let split = Datasets.split(dataset), held = split.held, count = split.heldOut.count
         return "\(ChartFormat.n0(count)) held-out examples from \(ChartFormat.n0(held.count)) entities · \(ChartFormat.n0(min(Compare.maxPrompts, count))) will be sent to each model."
     }
 

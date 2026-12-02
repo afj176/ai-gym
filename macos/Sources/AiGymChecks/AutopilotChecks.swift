@@ -59,7 +59,7 @@ enum AutopilotChecks {
                 == "The columns of acme/odd were not recognised (x, y), so nothing was downloaded. Add it from Datasets and map the columns yourself."
               && !web.requests[before...].contains { $0.url.contains("/resolve/") }, "autopilot: unrecognised columns are refused from the preview, before anything is downloaded")
         check(refusal { _ = try Autopilot.importSplit(client, root: root, dataset: id, split: "validation", keep: 100) } == "\(id) has no split called validation. It has: train, test."
-              && refusal { _ = try Autopilot.importSplit(client, root: root, dataset: id, split: "train", keep: 1) } == "Keep between 2 and 50,000 conversations.",
+              && refusal { _ = try Autopilot.importSplit(client, root: root, dataset: id, split: "train", keep: 1) } == "Keep between 2 and 1,000,000 conversations.",
               "autopilot: an unknown split or a size out of range is refused")
 
         var progress: [(String, Int?, Int?)] = []

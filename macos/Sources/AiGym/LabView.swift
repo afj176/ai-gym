@@ -158,7 +158,7 @@ struct LabView: View {
     func refresh() {
         agents = Self.chatChoices(Connections.load())
         if let unreadable = Connections.readError() { model.labNotice = Notice(text: unreadable, tone: .error) } // Shell: profile safety
-        datasets = Datasets.load().datasets.sorted { $0.imported > $1.imported }
+        runInBackground({ Datasets.load().datasets.sorted { $0.imported > $1.imported } }, done: { datasets = $0 }, failed: { _ in })
         // While a step runs, the open experiment is the one in memory: on disk it reads as Running, which loading treats as interrupted.
         let live = busy != nil ? model.labOpen : nil
         runs = Lab.loadAll().map { run in live.flatMap { $0.id == run.id ? $0 : nil } ?? run }

@@ -34,12 +34,14 @@ static class ParquetChecks
         // More rows than are read: three row groups of 100,000, cut at 200,000, also across the files of a split.
         string big = Path.Combine(root, "big.parquet");
         File.WriteAllBytes(big, ParquetWriter.Flat([("n", false), ("text", true)], Enumerable.Range(0, 300000).Select(i => new object?[] { (long)i, i % 5 == 0 ? null : "row " + i }).ToList(), 100000, codec: 1));
+        DatasetSources.RowLimit = 200000;
         var cut = DatasetSources.Read(big);
         check(cut.Rows.Count == DatasetSources.MaxParquetRows && cut.Truncated && cut.Rows[^1][0].GetInt64() == 199999 && cut.Rows[5][1].ValueKind == JsonValueKind.Null && cut.Rows[6][1].GetString() == "row 6", "a Parquet file of 300,000 rows is read up to 200,000 and marked as cut short");
         string small = Path.Combine(root, "small.parquet");
         File.WriteAllBytes(small, ParquetWriter.Flat([("n", false), ("text", true)], Enumerable.Range(0, 1000).Select(i => new object?[] { (long)i, "x" }).ToList(), 400));
         var parts = DatasetSources.ReadParts([small, big], "split", "test");
         check(parts.Rows.Count == DatasetSources.MaxParquetRows && parts.Truncated && parts.Rows[1000][0].GetInt64() == 0, "the files of a split are read together up to 200,000 rows");
+        DatasetSources.RowLimit = DatasetSources.MaxRows;
         var whole = DatasetSources.Read(small);
         check(whole.Rows.Count == 1000 && !whole.Truncated && whole.Columns.SequenceEqual(["n", "text"]), "a Parquet file of several row groups is read whole");
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from gi.repository import Gdk, GLib, Gtk
 
-from .. import autopilot, datasets, sources, store, training
+from .. import autopilot, capacity, datasets, sources, store, training
 from . import add_dataset, enrich_view
 from .common import (Notice, Pose, box, button, card, clear, dropdown, empty_state, eyebrow, heading, muted, page, pill,
                      row, run_async, spacer, tile)
@@ -26,7 +26,7 @@ def supported(paths: list[str]) -> list[str]:
 
 def build(window):
     notice = Notice()
-    state = {"saved": [], "current": None, "shown": None, "held": set(), "index": 0, "filter": 0, "exporting": False, "adding": False,
+    state = {"saved": [], "current": None, "shown": None, "held": set(), "index": 0, "filter": 0, "exporting": False, "adding": False, "visible": None,
              "enriching": False}
 
     listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
@@ -105,7 +105,13 @@ def build(window):
             return []
         held = state["held"]
         choice = state["filter"]
-        return [x for x in data.examples if choice == 0 or (x.entity in held) == (choice == 2)]
+        if choice == 0:
+            return data.examples
+        # Paging asks for the same split again and again.
+        known = state["visible"]
+        if known is None or known[0] is not data or known[1] != choice:
+            known = state["visible"] = (data, choice, [x for x in data.examples if (x.entity in held) == (choice == 2)])
+        return known[2]
 
     def show_example() -> None:
         items = visible_examples()
@@ -149,6 +155,7 @@ def build(window):
 
     def show_dataset(data) -> None:
         state["current"] = data
+        state["visible"] = None
         state["shown"] = data.id if data is not None else None
         celebrate.set_visible(False)
         export_result.set_visible(False)
@@ -223,9 +230,9 @@ def build(window):
 
     listbox.connect("row-selected", selected)
 
-    def import_from(path: Path) -> None:
+    def import_from(path: Path, ready: datasets.Dataset | None = None) -> None:
         def work():
-            data = datasets.import_jsonl(path)
+            data = ready or datasets.import_jsonl(path)
             datasets.save(store.root(), data)
             return data
 
@@ -236,7 +243,7 @@ def build(window):
             refresh()
 
         def failed(error) -> None:
-            notice.show(str(error), "error")
+            notice.show(capacity.explain(error), "error")
             empty_art.set_moment("datasets.issues" if isinstance(error, datasets.DatasetError) else "error")
         run_async(work, done, failed)
 
@@ -257,11 +264,11 @@ def build(window):
 
         def work():
             try:
-                datasets.import_jsonl(Path(paths[0]))
-                return True
+                return datasets.import_jsonl(Path(paths[0]))
             except (OSError, ValueError):
-                return False
-        run_async(work, lambda direct: import_from(Path(paths[0])) if direct else open_add(paths))
+                return None
+        run_async(work, lambda direct: import_from(Path(paths[0]), direct) if direct is not None else open_add(paths),
+                  lambda error: notice.show(capacity.explain(error), "error"))
 
     def added(data) -> None:
         state["adding"] = state["enriching"] = False
@@ -399,7 +406,7 @@ def build(window):
         def failed(error) -> None:
             state["exporting"] = False
             update_actions()
-            notice.show(str(error), "error")
+            notice.show(capacity.explain(error), "error")
         run_async(work, done, failed)
 
     def use_in_training(path: str) -> None:

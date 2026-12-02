@@ -274,13 +274,13 @@ public sealed partial class MainWindow
             if (match == null) ShowDataset(null);
         }
 
-        async Task ImportFrom(string path)
+        async Task ImportFrom(string path, GymDataset? ready = null)
         {
             if (gymOperation != null || exporting) { notify("Finish or cancel the current lab operation first.", InfoBarSeverity.Warning); return; }
             try
             {
-                var data = await Task.Run(() => GymDatasets.Import(path));
-                GymDatasets.Save(Store.Root, data);
+                var data = ready ?? await Task.Run(() => GymDatasets.Import(path));
+                await Task.Run(() => GymDatasets.Save(Store.Root, data));
                 Refresh();
                 list.SelectedItem = list.Items.OfType<ListViewItem>().Single(x => ((GymDataset)x.Tag).Id == data.Id);
                 refreshGymDatasets?.Invoke();
@@ -342,10 +342,10 @@ public sealed partial class MainWindow
             if (gymOperation != null || exporting) { notify("Finish or cancel the current lab operation first.", InfoBarSeverity.Warning); return; }
             if (!adding && paths.Count == 1 && paths[0].EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
             {
-                bool direct;
-                try { await Task.Run(() => GymDatasets.Import(paths[0])); direct = true; }
-                catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException) { direct = false; }
-                if (direct) { await ImportFrom(paths[0]); return; }
+                GymDataset? direct;
+                try { direct = await Task.Run(() => GymDatasets.Import(paths[0])); }
+                catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException) { direct = null; }
+                if (direct != null) { await ImportFrom(paths[0], direct); return; }
             }
             adding = true;
             enriching = false;

@@ -12,7 +12,8 @@ public enum LabHandoff {
 
     /// The dataset a training bundle was exported from, from its manifest's Id (ReadTrainingBundleId).
     public static func bundleDataset(_ bundle: String) -> String? {
-        guard let manifest = try? Store.readJSON(URL(fileURLWithPath: bundle).appendingPathComponent("manifest.json")),
+        // A large bundle lists every conversation here; only the Id is needed.
+        guard let manifest = try? JSONFile.read(URL(fileURLWithPath: bundle).appendingPathComponent("manifest.json"), list: "Examples", restart: {}, item: { _ in }),
               let id = manifest["Id"]?.string, UUID(uuidString: id) != nil else { return nil }
         return id
     }

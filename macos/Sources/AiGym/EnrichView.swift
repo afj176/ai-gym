@@ -132,7 +132,7 @@ struct EnrichView: View {
     }
 
     func save() {
-        guard let data = session.save() else { return }
-        saved(data)
+        guard let job = session.startSave() else { return }
+        runInBackground({ job.perform() }, done: { result in if let data = session.finish(job, result) { saved(data) } }, failed: { _ in })
     }
 }

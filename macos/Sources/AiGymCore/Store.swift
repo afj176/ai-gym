@@ -28,6 +28,11 @@ public enum Store {
         let temp = url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent).\(UUID().uuidString.lowercased()).tmp")
         defer { try? FileManager.default.removeItem(at: temp) }
         try Data(text.utf8).write(to: temp)
+        try replace(url, with: temp)
+    }
+
+    /// Moves a finished temporary file into place.
+    static func replace(_ url: URL, with temp: URL) throws {
         // rename(2) replaces the target atomically on macOS and Linux alike.
         guard rename(temp.path, url.path) == 0 else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path, NSLocalizedDescriptionKey: "Could not save \(url.lastPathComponent) (\(String(cString: strerror(errno))))."])

@@ -17,7 +17,6 @@ from typing import BinaryIO, Callable
 
 from . import web, zstd
 
-MAX_ROWS = 200_000
 MAX_UNPACKED_BYTES = 1 << 30
 MAX_VALUES = 1 << 25
 
@@ -837,9 +836,10 @@ def _decompress(codec: int, data: bytes, full: int) -> bytes:
 class ParquetReader:
     """Reads the rows of one Parquet file as JSON text, one list of cell texts per row."""
 
-    def __init__(self, stream: BinaryIO, cancel: web.Cancel = None):
+    def __init__(self, stream: BinaryIO, cancel: web.Cancel = None, guard: Callable[[], None] = lambda: None):
         self.stream = stream
         self.cancel = cancel
+        self.guard = guard  # looks at free memory before each page
         self.columns: list[str] = []
         self.truncated = False
         self.file_length = 0
@@ -1044,6 +1044,7 @@ class ParquetReader:
         rows = 0
         while pos < end and (rows < need or (leaf.max_rep > 0 and rows == need)):
             web.stop_if(self.cancel)
+            self.guard()
             header, header_length = self._page_header(pos, end)
             pos += header_length
             kind = _int32(header, 1)

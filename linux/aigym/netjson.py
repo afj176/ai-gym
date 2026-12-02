@@ -9,28 +9,28 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any
+import re
+from typing import Any, Iterable, Iterator
 
 _SHORT = {"\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
-_HTML = set("\"&'+<>`")
+# Everything but printable ASCII that HTML leaves alone.
+_SPECIAL = re.compile(r"""[^ !#$%()*,\-./0-9:;=?@A-Z\[\]^_a-z{|}~]""")
+
+
+def _escape_char(match: re.Match) -> str:
+    ch = match.group()
+    short = _SHORT.get(ch)
+    if short is not None:
+        return short
+    code = ord(ch)
+    if code < 0x10000:
+        return "\\u%04X" % code
+    code -= 0x10000
+    return "\\u%04X\\u%04X" % (0xD800 + (code >> 10), 0xDC00 + (code & 0x3FF))
 
 
 def _escape(text: str) -> str:
-    out: list[str] = []
-    for ch in text:
-        code = ord(ch)
-        if ch in _SHORT:
-            out.append(_SHORT[ch])
-        elif ch in _HTML or code < 0x20 or code == 0x7F:
-            out.append("\\u%04X" % code)
-        elif code < 0x7F:
-            out.append(ch)
-        elif code < 0x10000:
-            out.append("\\u%04X" % code)
-        else:
-            code -= 0x10000
-            out.append("\\u%04X\\u%04X" % (0xD800 + (code >> 10), 0xDC00 + (code & 0x3FF)))
-    return '"' + "".join(out) + '"'
+    return '"' + _SPECIAL.sub(_escape_char, text) + '"'
 
 
 class Verbatim(str):
@@ -54,6 +54,38 @@ def _number(value: float | int) -> str:
 def dumps(value: Any, indent: bool = False) -> str:
     """Serialize like JsonSerializer.Serialize(value) or, with indent, WriteIndented = true."""
     return _write(value, 0 if indent else None)
+
+
+class Lazy:
+    """A list whose items are made and written one at a time, for chunks()."""
+
+    def __init__(self, items: Iterable[Any]) -> None:
+        self.items = items
+
+
+def chunks(value: Any, indent: bool = False) -> Iterator[str]:
+    """The text dumps() gives, in pieces, so that a Lazy list (the value itself or in a dict) is never held as one string."""
+    yield from _chunks(value, 0 if indent else None)
+
+
+def _chunks(value: Any, depth: int | None) -> Iterator[str]:
+    pad, inner = ("", "") if depth is None else ("\n" + "  " * depth, "\n" + "  " * (depth + 1))
+    deeper = None if depth is None else depth + 1
+    if isinstance(value, Lazy):
+        lead = "[" + inner
+        for item in value.items:
+            yield lead + _write(item, deeper)
+            lead = "," + inner
+        yield "[]" if lead[0] == "[" else pad + "]"
+    elif isinstance(value, dict) and any(isinstance(v, (Lazy, dict)) for v in value.values()):
+        lead, colon = "{" + inner, ":" if depth is None else ": "
+        for key, item in value.items():
+            yield lead + _escape(str(key)) + colon
+            yield from _chunks(item, deeper)
+            lead = "," + inner
+        yield pad + "}"
+    else:
+        yield _write(value, depth)
 
 
 def _write(value: Any, depth: int | None) -> str:
@@ -96,4 +128,4 @@ def loads(text: str) -> Any:
 
 def utf16_length(text: str) -> int:
     """String.Length in .NET counts UTF-16 code units; the Windows limits are written in those units."""
-    return len(text.encode("utf-16-le")) // 2
+    return len(text) if text.isascii() else len(text.encode("utf-16-le")) // 2

@@ -177,7 +177,7 @@ enum AddDatasetChecks {
         session.seed = "  "
         check(session.options == CheckOptions(keep: 2, seed: "42", maskPersonal: true), "add: a blank seed is 42")
         run(&session, session.choosePreset(Datasets.maxExamples))
-        check(AddDatasetSession.presets.map(\.label) == ["1K", "5K", "10K · default", "25K", "All"] && session.keep == Datasets.maxExamples, "add: All keeps up to 50,000")
+        check(AddDatasetSession.presets.map(\.label) == ["1K", "5K", "10K · default", "25K", "All"] && session.keep == Datasets.maxExamples, "add: All keeps up to 1,000,000")
         session.back()
         check(session.stage == .mapping, "add: back returns to the mapping")
         run(&session, session.startCheck())

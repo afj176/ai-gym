@@ -10,8 +10,11 @@ the raw JSON text of numbers, booleans, lists and objects, and name lookups use 
 """
 from __future__ import annotations
 
+import codecs
 import functools
 import hashlib
+import io
+import itertools
 import math
 import re
 import unicodedata
@@ -20,18 +23,18 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from json.decoder import scanstring
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, Iterable, Iterator
+from typing import Any, BinaryIO, Iterable, Iterator
 
 import json
 
-from . import datasets, netjson, parquet, store, web
+from . import capacity, datasets, netjson, parquet, store, web
 from .datasets import DatasetError, Example, Message, is_blank
 
 MAX_FILE_BYTES = 4096 * 1024 * 1024
 # Text files larger than this are read from their start only, and no file gives more than MAX_ROWS rows.
-MAX_TEXT_BYTES = 96 * 1024 * 1024
-MAX_ROWS = 200_000
+MAX_TEXT_BYTES = 1 << 30
+MAX_ROWS = 1_000_000
+MAX_DOCUMENT_BYTES = 96 * 1024 * 1024
 DEFAULT_KEEP = 10_000
 MAX_ISSUES = 50
 PROFILE_ROWS = 10_000
@@ -208,15 +211,27 @@ MISSING = _Missing()
 class Node:
     """A JSON value that is not a string or null: number, true, false, array or object, with its raw text.
 
-    Strings are plain str, null is None and a missing cell is MISSING.
+    Strings are plain str, null is None and a missing cell is MISSING. A cell keeps only its raw text; a list or object
+    is parsed again when its items are asked for, which takes a fraction of the memory.
     """
-    __slots__ = ("kind", "raw", "items", "_props")
+    __slots__ = ("kind", "raw", "_items", "_props")
 
     def __init__(self, kind: str, raw: str, items: list | None = None):
         self.kind = kind  # "number", "true", "false", "array" or "object"
         self.raw = raw
-        self.items = items  # array: values; object: (name, value) pairs in file order, duplicates included
+        self._items = items
         self._props: dict | None = None
+
+    @property
+    def items(self) -> list | None:
+        """Array: values; object: (name, value) pairs in file order, duplicates included."""
+        if self._items is None and self.kind in ("array", "object"):
+            return parse_json(self.raw, _DEEPEST)._items
+        return self._items
+
+    def compact(self) -> "Node":
+        self._items = self._props = None
+        return self
 
     def props(self) -> dict:
         if self._props is None:
@@ -237,9 +252,14 @@ class JsonError(ValueError):
     pass
 
 
+_TRUE, _FALSE = Node("true", "true"), Node("false", "false")
+
+
 _JSON_WS = " \t\n\r"
 _JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?")
 _MAX_DEPTH = 64
+# Cells were within their reader's limit when they were first parsed; Parquet's is the deepest.
+_DEEPEST = 256
 
 
 def _skip(s: str, i: int) -> int:
@@ -249,7 +269,9 @@ def _skip(s: str, i: int) -> int:
     return i
 
 
-def _value(s: str, i: int, depth: int, limit: int = _MAX_DEPTH) -> tuple[Any, int]:
+def _value(s: str, i: int, depth: int, limit: int = _MAX_DEPTH, keep: int = _DEEPEST) -> tuple[Any, int]:
+    """The value at i. Lists and objects nested `keep` deep or more are checked, but hold only their raw text; those well
+    above them hold only their items, as their raw text would be one more copy of the document."""
     if i >= len(s):
         raise JsonError(f"Unexpected end of data at {i}.")
     c = s[i]
@@ -276,22 +298,25 @@ def _value(s: str, i: int, depth: int, limit: int = _MAX_DEPTH) -> tuple[Any, in
                 i = _skip(s, i)
                 if i >= len(s) or s[i] != ":":
                     raise JsonError(f"Expected ':' at {i}.")
-                value, i = _value(s, _skip(s, i + 1), depth + 1, limit)
-                items.append((name, value))
+                value, i = _value(s, _skip(s, i + 1), depth + 1, limit, keep)
+                if depth < keep:
+                    items.append((name, value))
             else:
-                value, i = _value(s, i, depth + 1, limit)
-                items.append(value)
+                value, i = _value(s, i, depth + 1, limit, keep)
+                if depth < keep:
+                    items.append(value)
             i = _skip(s, i)
             if i < len(s) and s[i] == ",":
                 i = _skip(s, i + 1)
                 continue
             if i < len(s) and s[i] == close:
-                return Node("object" if c == "{" else "array", s[start:i + 1], items), i + 1
+                raw = "" if keep != _DEEPEST and depth <= keep - 2 else s[start:i + 1]
+                return Node("object" if c == "{" else "array", raw, items if depth < keep else None), i + 1
             raise JsonError(f"Expected ',' or '{close}' at {i}.")
     if s.startswith("true", i):
-        return Node("true", "true"), i + 4
+        return _TRUE, i + 4
     if s.startswith("false", i):
-        return Node("false", "false"), i + 5
+        return _FALSE, i + 5
     if s.startswith("null", i):
         return None, i + 4
     match = _JSON_NUMBER.match(s, i)
@@ -300,9 +325,9 @@ def _value(s: str, i: int, depth: int, limit: int = _MAX_DEPTH) -> tuple[Any, in
     raise JsonError(f"Unexpected character at {i}.")
 
 
-def parse_json(text: str, max_depth: int = _MAX_DEPTH) -> Any:
+def parse_json(text: str, max_depth: int = _MAX_DEPTH, keep: int = _DEEPEST) -> Any:
     """JsonDocument.Parse: strict JSON, depth at most 64 (or max_depth), raw text kept for every non-string value."""
-    value, i = _value(text, _skip(text, 0), 0, max_depth)
+    value, i = _value(text, _skip(text, 0), 0, max_depth, keep)
     if _skip(text, i) != len(text):
         raise JsonError(f"Unexpected data after the value at {i}.")
     return value
@@ -359,7 +384,7 @@ class SourceTable:
     sha256: str
     bytes: int
     columns: list[str]
-    rows: list[list[Any]]
+    rows: list[tuple[Any, ...]]
     delimiter: str = ""
     issues: list[SourceIssue] = field(default_factory=list)
     issue_count: int = 0
@@ -390,7 +415,13 @@ def table_from_rows(path: str, format: str, encoding: str, sha: str, size: int, 
     """Rows that did not come from a local file, such as the Hub's first-rows preview, as one table.
 
     Each row maps column names to cells (str, None or Node), in the order they first appear."""
-    return replace(_table(path, format, encoding, "", sha, size, list(rows), [], 0, truncated), label=label, origin=origin)
+    collected = _Rows(Path(path).name)
+    for row in rows:
+        if not collected.add(row.items()):
+            break
+    cells = collected.finish([], 0)
+    return SourceTable(path=path, format=format, encoding=encoding, sha256=sha, bytes=size, columns=list(collected.seen), rows=cells,
+                       truncated=truncated or collected.over, label=label, origin=origin)
 
 
 def read_file(path: str | Path, cancel: web.Cancel = None) -> SourceTable:
@@ -408,22 +439,21 @@ def read_file(path: str | Path, cancel: web.Cancel = None) -> SourceTable:
         raise DatasetError(f"{info.name} is not a JSONL, JSON, CSV, TSV or Parquet file.")
     if extension == ".parquet":
         return _read_parquet(path, size, cancel)
-    if extension == ".json" and size > MAX_TEXT_BYTES:
+    if extension == ".json" and size > MAX_DOCUMENT_BYTES:
         raise DatasetError(f"{info.name} is a single JSON document larger than 96 MiB. Save it as JSONL, one row per line, so it can be read from the start.")
-    text, encoding, sha, cut = _load(path)
+    source = _load(path, cancel)
     if extension in (".jsonl", ".ndjson"):
-        return _read_lines(path, text, encoding, sha, size, cut)
+        return _read_lines(source, cancel)
     if extension == ".json":
-        return _read_array(path, text, encoding, sha, size)
-    return _read_delimited(path, text, encoding, sha, size, "\t" if extension == ".tsv" else None, True, cut)
+        return _read_array(source, cancel)
+    return _read_delimited(source, "\t" if extension == ".tsv" else None, True, cancel)
 
 
 read = read_file
 
 
 # Parquet: nested columns are at most 32 deep, and a map adds two JSON levels for each of its own.
-_PARQUET_DEPTH = 256
-MAX_PARQUET_ROWS = parquet.MAX_ROWS
+_PARQUET_DEPTH = _DEEPEST
 
 
 def _parquet_cell(text: str) -> Any:
@@ -434,9 +464,9 @@ def _parquet_cell(text: str) -> Any:
     if c == "n":
         return None
     if c == "t" or c == "f":
-        return Node(text, text)
+        return _TRUE if c == "t" else _FALSE
     if c == "[" or c == "{":
-        return parse_json(text, _PARQUET_DEPTH)
+        return parse_json(text, _PARQUET_DEPTH).compact()
     return Node("number", text)
 
 
@@ -445,11 +475,17 @@ def _read_parquet(path: str, size: int, cancel: web.Cancel = None) -> SourceTabl
     digest = hashlib.sha256()
     with open(path, "rb") as stream:
         for block in iter(lambda: stream.read(1 << 20), b""):
+            web.stop_if(cancel)
             digest.update(block)
-        rows: list[list[Any]] = []
-        reader = parquet.ParquetReader(stream, cancel)
+        rows: list[tuple[Any, ...]] = []
+
+        def add(cells: list[str]) -> None:
+            if len(rows) % capacity.EVERY == capacity.EVERY - 1:
+                capacity.guard("Reading " + name)
+            rows.append(tuple([_parquet_cell(c) for c in cells]))
+        reader = parquet.ParquetReader(stream, cancel, lambda: capacity.guard("Reading " + name))
         try:
-            reader.read(parquet.MAX_ROWS, lambda cells: rows.append([_parquet_cell(c) for c in cells]))
+            reader.read(MAX_ROWS, add)
         except parquet.ParquetError as error:
             raise DatasetError(parquet.message(name, error)) from error
         except JsonError as error:
@@ -461,11 +497,11 @@ def _read_parquet(path: str, size: int, cancel: web.Cancel = None) -> SourceTabl
 
 
 def read_parts(paths: list[str | Path], label: str, origin: str, cancel: web.Cancel = None) -> SourceTable:
-    """Reads the Parquet files of one split as a single table, up to 200,000 rows (ReadParts)."""
+    """Reads the Parquet files of one split as a single table, up to MAX_ROWS rows (ReadParts)."""
     parts: list[SourceTable] = []
     rows, truncated = 0, False
     for path in paths:
-        if rows >= MAX_PARQUET_ROWS:
+        if rows >= MAX_ROWS:
             truncated = True
             break
         part = read_file(path, cancel)
@@ -476,123 +512,205 @@ def read_parts(paths: list[str | Path], label: str, origin: str, cancel: web.Can
         truncated |= part.truncated
     if not parts:
         raise DatasetError("There are no files to read.")
-    every: list[list[Any]] = []
-    for part in parts:
-        for row in part.rows:
-            if len(every) >= MAX_PARQUET_ROWS:
-                truncated = True
-                break
-            every.append(row)
+    every = parts[0].rows
+    for part in parts[1:]:
+        every.extend(part.rows)
+        part.rows = []
+    if len(every) > MAX_ROWS:
+        del every[MAX_ROWS:]
+        truncated = True
     sha = parts[0].sha256 if len(parts) == 1 else hashlib.sha256("\n".join(p.sha256 for p in parts).encode("utf-8")).hexdigest().upper()
     return SourceTable(path=parts[0].path, format="Parquet", encoding="Parquet", sha256=sha, bytes=sum(p.bytes for p in parts),
                        columns=parts[0].columns, rows=every, truncated=truncated, label=label, origin=origin)
 
 
-def _load(path: str) -> tuple[str, str, str, bool]:
-    """The file's text and the hash of the whole file. A file over 96 MiB is read from its start up to the last complete line."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        head = stream.read(MAX_TEXT_BYTES)
-        digest.update(head)
-        cut = False
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-            cut = True
-    data = head
-    if cut:
-        wide = len(data) >= 2 and (data[:2] == b"\xff\xfe" or data[:2] == b"\xfe\xff")
-        # In UTF-8 and Latin-1 a line feed is always one byte, so cutting after it never splits a character.
-        end = len(data) & ~1 if wide else data.rfind(b"\n") + 1
-        if end <= 0:
-            raise DatasetError(f"{Path(path).name} has no line breaks in its first 96 MiB.")
-        data = data[:end]
-    text, encoding = _decode(data)
-    if cut:
-        last = text.rfind("\n")
-        if last > 0:
-            text = text[:last + 1]
-    return text, encoding, digest.hexdigest().upper(), cut
+class _Slice(io.RawIOBase):
+    """The bytes of a file from one offset to another."""
+
+    def __init__(self, path: str, start: int, end: int) -> None:
+        super().__init__()
+        self._file = open(path, "rb", buffering=0)
+        self._file.seek(start)
+        self._left = end - start
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        got = self._file.readinto(memoryview(buffer)[:max(0, min(len(buffer), self._left))]) or 0
+        self._left -= got
+        return got
+
+    def close(self) -> None:
+        if not self.closed:
+            self._file.close()
+        super().close()
 
 
-def _decode(data: bytes) -> tuple[str, str]:
-    """UTF-8 and UTF-16 by byte order mark, then UTF-8 if every byte is valid, otherwise Latin-1."""
-    if data[:3] == b"\xef\xbb\xbf":
-        return data[3:].decode("utf-8", "replace"), "UTF-8"
-    if data[:2] == b"\xff\xfe":
-        return data[2:].decode("utf-16-le", "replace"), "UTF-16"
-    if data[:2] == b"\xfe\xff":
-        return data[2:].decode("utf-16-be", "replace"), "UTF-16"
-    try:
-        return data.decode("utf-8"), "UTF-8"
-    except UnicodeDecodeError:
-        return data.decode("latin-1"), "Latin-1"
+@dataclass(frozen=True)
+class _SourceText:
+    """What a pass over the file found. open() streams its text, so the file is never held whole."""
+    path: str
+    label: str
+    sha256: str
+    bytes: int
+    codec: str
+    start: int
+    end: int
+    cut: bool
+
+    @property
+    def name(self) -> str:
+        return Path(self.path).name
+
+    def open(self) -> io.TextIOWrapper:
+        raw = io.BufferedReader(_Slice(self.path, self.start, self.end), 1 << 20)
+        return io.TextIOWrapper(raw, encoding=self.codec, errors="replace", newline="\n")
 
 
-def _table(path: str, format: str, encoding: str, delimiter: str, sha: str, size: int, objects: list[dict[str, Any]],
-           issues: list[SourceIssue], issue_count: int, cut: bool = False) -> SourceTable:
-    if len(objects) > MAX_ROWS:
-        del objects[MAX_ROWS:]
-        cut = True
-    columns: list[str] = []
-    seen: dict[str, int] = {}
-    for row in objects:
-        for key in row:
-            if key not in seen:
-                seen[key] = len(columns)
-                columns.append(key)
+_utf8_decoder = codecs.getincrementaldecoder("utf-8")
+
+
+def _load(path: str, cancel: web.Cancel = None) -> _SourceText:
+    """The file's encoding and the hash of the whole file: UTF-8 and UTF-16 by byte order mark, then UTF-8 if every byte is
+    valid, otherwise Latin-1. A file over the text limit is read from its start up to the last complete line."""
     name = Path(path).name
-    if len(columns) > 500:
-        raise DatasetError(f"{name} has more than 500 columns.")
-    rows = []
-    for row in objects:
-        cells: list[Any] = [MISSING] * len(columns)
-        for key, value in row.items():
-            cells[seen[key]] = value
-        rows.append(cells)
-    if not rows:
-        raise DatasetError(f"No row of {name} could be read. {issues[0].message}" if issue_count > 0 else f"{name} holds no rows.")
-    return SourceTable(path=path, format=format, encoding=encoding, delimiter=delimiter, sha256=sha, bytes=size,
-                       columns=columns, rows=rows, issues=issues, issue_count=issue_count, truncated=cut)
+    with open(path, "rb") as stream:
+        size = stream.seek(0, 2)
+        end = min(size, MAX_TEXT_BYTES)
+        capacity.require(name, end * (capacity.DOCUMENT_FACTOR if path.lower().endswith(".json") else capacity.OPEN_FACTOR))
+        stream.seek(0)
+        head = stream.read(3)
+        codec = {b"\xff\xfe": "utf-16-le", b"\xfe\xff": "utf-16-be"}.get(head[:2], "utf-8")
+        wide = codec if codec != "utf-8" else None
+        mark = head == b"\xef\xbb\xbf"
+        cut = size > MAX_TEXT_BYTES
+        if cut:
+            # In UTF-8 and Latin-1 a line feed is always one byte, so cutting after it never splits a character.
+            end = _last_line(stream, end & ~1 if wide else end, wide)
+            if end <= 0:
+                raise DatasetError(f"{name} has no line breaks in its first {capacity.size(MAX_TEXT_BYTES)}.")
+        stream.seek(0)
+        digest = hashlib.sha256()
+        decoder = None if wide or mark else _utf8_decoder("strict")
+        at = 0
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            web.stop_if(cancel)
+            digest.update(block)
+            if decoder is not None and at < end:
+                try:
+                    decoder.decode(block if len(block) <= end - at else block[:end - at], at + len(block) >= end)
+                except UnicodeDecodeError:
+                    decoder, codec = None, "latin-1"
+            at += len(block)
+    label = {"utf-8": "UTF-8", "latin-1": "Latin-1"}.get(codec, "UTF-16")
+    return _SourceText(path, label, digest.hexdigest().upper(), size, codec, 3 if mark else 2 if wide else 0, end, cut)
 
 
-def _object(value: Any) -> dict[str, Any] | None:
-    if not isinstance(value, Node) or value.kind != "object":
-        return None
-    row: dict[str, Any] = {}
-    for name, item in value.items:
-        row[name] = item
-    return row
+def _last_line(stream: BinaryIO, end: int, wide: str | None) -> int:
+    """The offset after the last line feed before `end`, or 0."""
+    to = end
+    while to > 0:
+        count = min(1 << 16, to)
+        to -= count
+        stream.seek(to)
+        block = stream.read(count)
+        if wide is None:
+            at = block.rfind(b"\n")
+            if at >= 0:
+                return to + at + 1
+            continue
+        feed = b"\n\0" if wide == "utf-16-le" else b"\0\n"
+        at = block.rfind(feed)
+        while at > 0 and at % 2:
+            at = block.rfind(feed, 0, at + 1)
+        if at >= 0 and at % 2 == 0:
+            return to + at + 2
+    return 0
 
 
-def _read_lines(path: str, text: str, encoding: str, sha: str, size: int, cut: bool) -> SourceTable:
-    objects: list[dict[str, Any]] = []
+def _no_rows(name: str, issues: list[SourceIssue], issue_count: int) -> DatasetError:
+    return DatasetError(f"No row of {name} could be read. {issues[0].message}" if issue_count > 0 else f"{name} holds no rows.")
+
+
+class _Rows:
+    """Collects JSON rows, adding each new key as a column. A cell keeps one copy of its own JSON."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.seen: dict[str, int] = {}
+        self.rows: list[tuple[Any, ...]] = []
+        self.over = False
+
+    def add(self, pairs: Iterable[tuple[str, Any]]) -> bool:
+        """False when the row limit was already reached, which marks the table as cut short."""
+        if len(self.rows) >= MAX_ROWS:
+            self.over = True
+            return False
+        if len(self.rows) % capacity.EVERY == capacity.EVERY - 1:
+            capacity.guard("Reading " + self.name)
+        seen = self.seen
+        cells: list[Any] = [MISSING] * len(seen)
+        for key, value in pairs:
+            if type(value) is Node:
+                value.compact()
+            at = seen.setdefault(key, len(seen))
+            if at < len(cells):
+                cells[at] = value
+            else:
+                cells.append(value)
+        if len(seen) > 500:
+            raise DatasetError(f"{self.name} has more than 500 columns.")
+        self.rows.append(tuple(cells))
+        return True
+
+    def finish(self, issues: list[SourceIssue], issue_count: int) -> list[tuple[Any, ...]]:
+        if not self.rows:
+            raise _no_rows(self.name, issues, issue_count)
+        width = len(self.seen)
+        for i, row in enumerate(self.rows):
+            if len(row) < width:
+                self.rows[i] = row + (MISSING,) * (width - len(row))
+        return self.rows
+
+
+def _json_table(source: _SourceText, format: str, rows: _Rows, issues: list[SourceIssue], issue_count: int) -> SourceTable:
+    cells = rows.finish(issues, issue_count)
+    return SourceTable(path=source.path, format=format, encoding=source.label, sha256=source.sha256, bytes=source.bytes,
+                       columns=list(rows.seen), rows=cells, issues=issues, issue_count=issue_count, truncated=source.cut or rows.over)
+
+
+def _read_lines(source: _SourceText, cancel: web.Cancel = None) -> SourceTable:
+    rows = _Rows(source.name)
     issues: list[SourceIssue] = []
     issue_count = 0
-    for number, line in enumerate(text.split("\n"), 1):
-        if len(objects) > MAX_ROWS:
-            break
-        if is_blank(line):
-            continue
-        problem = None
-        try:
-            row = _object(parse_json(line))
-            if row is not None:
-                objects.append(row)
+    with source.open() as reader:
+        for number, line in enumerate(datasets.text_lines(reader), 1):
+            if number % 1024 == 0:
+                web.stop_if(cancel)
+            if is_blank(line):
+                continue
+            try:
+                value = parse_json(line, keep=1)
+            except JsonError:
+                problem = "Not valid JSON."
             else:
+                if isinstance(value, Node) and value.kind == "object":
+                    if not rows.add(value.items):
+                        break
+                    continue
                 problem = "Not a JSON object."
-        except JsonError:
-            problem = "Not valid JSON."
-        if problem is not None:
             if issue_count < MAX_ISSUES:
                 issues.append(SourceIssue(number, problem))
             issue_count += 1
-    return _table(path, "JSONL", encoding, "", sha, size, objects, issues, issue_count, cut)
+    return _json_table(source, "JSONL", rows, issues, issue_count)
 
 
-def _read_array(path: str, text: str, encoding: str, sha: str, size: int) -> SourceTable:
-    name = Path(path).name
+def _read_array(source: _SourceText, cancel: web.Cancel = None) -> SourceTable:
+    name = source.name
     try:
-        root = parse_json(text)
+        with source.open() as reader:
+            root = parse_json(reader.read(), keep=3)
     except JsonError as error:
         raise DatasetError(f"{name} is not valid JSON. {error}") from error
     # A top-level object that wraps the rows in one list, such as {"data":[...]}, is unwrapped.
@@ -603,18 +721,20 @@ def _read_array(path: str, text: str, encoding: str, sha: str, size: int) -> Sou
         root = lists[0]
     if not isinstance(root, Node) or root.kind != "array":
         raise DatasetError(f"{name} needs to be a list of rows.")
-    objects: list[dict[str, Any]] = []
+    rows = _Rows(name)
     issues: list[SourceIssue] = []
     issue_count = 0
     for number, item in enumerate(root.items, 1):
-        row = _object(item)
-        if row is not None:
-            objects.append(row)
-        else:
-            if issue_count < MAX_ISSUES:
-                issues.append(SourceIssue(number, "Item is not a JSON object."))
-            issue_count += 1
-    return _table(path, "JSON", encoding, "", sha, size, objects, issues, issue_count)
+        if number % 1024 == 0:
+            web.stop_if(cancel)
+        if isinstance(item, Node) and item.kind == "object":
+            if not rows.add(item.items):
+                break
+            continue
+        if issue_count < MAX_ISSUES:
+            issues.append(SourceIssue(number, "Item is not a JSON object."))
+        issue_count += 1
+    return _json_table(source, "JSON", rows, issues, issue_count)
 
 
 def _utf16_prefix(text: str, units: int) -> str:
@@ -633,11 +753,7 @@ def sniff(text: str) -> str:
     sample = _utf16_prefix(text, 65536)
     best, best_score = ",", 0
     for candidate in (",", "\t", ";", "|"):
-        counts = []
-        for fields, _ in records(sample, candidate):
-            counts.append(len(fields))
-            if len(counts) == 20:
-                break
+        counts = [len(fields) for fields, _ in itertools.islice(records(io.StringIO(sample, newline="\n"), candidate), 20)]
         if not counts or counts[0] < 2:
             continue
         score = sum(1 for c in counts if c == counts[0]) * counts[0]
@@ -646,127 +762,146 @@ def sniff(text: str) -> str:
     return best
 
 
-def records(text: str, delimiter: str) -> Iterator[tuple[list[str], int]]:
+def _pieces(reader: io.TextIOBase) -> Iterator[str]:
+    """The text in pieces that end after a line feed, or at least not between two characters that are read together ("" and CR LF)."""
+    while piece := reader.readline(1 << 20):
+        while piece[-1] in '"\r' and (more := reader.read(1)):
+            piece += more
+        yield piece
+
+
+def records(reader: io.TextIOBase, delimiter: str) -> Iterator[tuple[list[str], int]]:
     """RFC 4180 records: quoted fields may hold the delimiter, doubled quotes and line breaks."""
     special = re.compile("[" + re.escape(delimiter) + '\n\r"]')
-    n = len(text)
-    i = 0
     fields: list[str] = []
     parts: list[str] = []
     length = 0
     quoted = any_ = False
     line = start = 1
-    while i < n:
-        if quoted:
-            j = text.find('"', i)
-            if j < 0:
-                chunk = text[i:]
-                parts.append(chunk)
-                length += len(chunk)
-                line += chunk.count("\n")
-                break
+    for text in _pieces(reader):
+        # A whole line without quotes is one record, and needs no reading character by character.
+        if not (quoted or any_ or fields or length) and '"' not in text and text[-1] == "\n":
+            body = text[:-2] if text.endswith("\r\n") else text[:-1]
+            if "\r" not in body:
+                if body:
+                    yield body.split(delimiter), start
+                line += 1
+                start = line
+                continue
+        n = len(text)
+        i = 0
+        while i < n:
+            if quoted:
+                j = text.find('"', i)
+                if j < 0:
+                    j = n
+                if j > i:
+                    chunk = text[i:j]
+                    parts.append(chunk)
+                    length += len(chunk)
+                    line += chunk.count("\n")
+                if j == n:
+                    break
+                if j + 1 < n and text[j + 1] == '"':
+                    parts.append('"')
+                    length += 1
+                    i = j + 2
+                else:
+                    quoted = False
+                    i = j + 1
+                continue
+            match = special.search(text, i)
+            j = match.start() if match else n
             if j > i:
                 chunk = text[i:j]
                 parts.append(chunk)
                 length += len(chunk)
-                line += chunk.count("\n")
-            if j + 1 < n and text[j + 1] == '"':
-                parts.append('"')
-                length += 1
-                i = j + 2
-            else:
-                quoted = False
-                i = j + 1
-            continue
-        match = special.search(text, i)
-        j = match.start() if match else n
-        if j > i:
-            chunk = text[i:j]
-            parts.append(chunk)
-            length += len(chunk)
-            any_ = True
-            i = j
-            continue
-        c = text[i]
-        if c == '"' and length == 0:
-            quoted = any_ = True
-        elif c == delimiter:
-            fields.append("".join(parts))
-            parts, length, any_ = [], 0, True
-        elif c == "\n" or c == "\r":
-            if c == "\r" and i + 1 < n and text[i + 1] == "\n":
-                i += 1
-            if any_ or length > 0:
+                any_ = True
+                i = j
+                continue
+            c = text[i]
+            if c == '"' and length == 0:
+                quoted = any_ = True
+            elif c == delimiter:
                 fields.append("".join(parts))
-                yield fields, start
-                fields = []
-            parts, length, any_ = [], 0, False
-            line += 1
-            start = line
-        else:
-            parts.append(c)
-            length += 1
-            any_ = True
-        i += 1
+                parts, length, any_ = [], 0, True
+            elif c == "\n" or c == "\r":
+                if c == "\r" and i + 1 < n and text[i + 1] == "\n":
+                    i += 1
+                if any_ or length > 0:
+                    fields.append("".join(parts))
+                    yield fields, start
+                    fields = []
+                parts, length, any_ = [], 0, False
+                line += 1
+                start = line
+            else:
+                parts.append(c)
+                length += 1
+                any_ = True
+            i += 1
     if any_ or length > 0:
         fields.append("".join(parts))
         yield fields, start
 
 
-def read_delimited(path: str | Path, delimiter: str | None, header: bool) -> SourceTable:
+def read_delimited(path: str | Path, delimiter: str | None, header: bool, cancel: web.Cancel = None) -> SourceTable:
     """Reads a CSV or TSV again with a chosen delimiter or without a header row."""
-    path = str(path)
-    text, encoding, sha, cut = _load(path)
-    return _read_delimited(path, text, encoding, sha, Path(path).stat().st_size, delimiter, header, cut)
+    return _read_delimited(_load(str(path), cancel), delimiter, header, cancel)
 
 
 _DELIMITER_LABELS = {",": "Comma", "\t": "Tab", ";": "Semicolon", "|": "Pipe"}
 
 
-def _read_delimited(path: str, text: str, encoding: str, sha: str, size: int, chosen: str | None, header: bool, cut: bool) -> SourceTable:
-    delimiter = chosen if chosen is not None else sniff(text)
+def _read_delimited(source: _SourceText, chosen: str | None, header: bool, cancel: web.Cancel = None) -> SourceTable:
+    if chosen is None:
+        with source.open() as reader:
+            chosen = sniff(reader.read(65536))
+    delimiter, name = chosen, source.name
     names: list[str] | None = None
-    objects: list[dict[str, Any]] = []
+    rows: list[tuple[Any, ...]] = []
     issues: list[SourceIssue] = []
     issue_count = 0
-    for fields, line in records(text, delimiter):
-        if len(objects) > MAX_ROWS:
-            break
-        if names is None:
-            if header:
-                names = ["column" + str(i + 1) if is_blank(f) else trim(f) for i, f in enumerate(fields)]
-            else:
-                names = ["column" + str(i + 1) for i in range(len(fields))]
-            # Two columns with one name would silently lose data.
-            for i in range(len(names)):
-                n = 2
-                while names.index(names[i]) != i:
-                    names[i] = names[i] + " (" + str(n) + ")"
-                    n += 1
-            if header:
+    over = False
+    with source.open() as reader:
+        for count, (fields, line) in enumerate(records(reader, delimiter), 1):
+            if count % 1024 == 0:
+                web.stop_if(cancel)
+                if count % capacity.EVERY == 0:
+                    capacity.guard("Reading " + name)
+            if names is None:
+                if len(fields) > 500:
+                    raise DatasetError(f"{name} has more than 500 columns.")
+                if header:
+                    names = ["column" + str(i + 1) if is_blank(f) else trim(f) for i, f in enumerate(fields)]
+                else:
+                    names = ["column" + str(i + 1) for i in range(len(fields))]
+                # Two columns with one name would silently lose data.
+                for i in range(len(names)):
+                    n = 2
+                    while names.index(names[i]) != i:
+                        names[i] = names[i] + " (" + str(n) + ")"
+                        n += 1
+                if header:
+                    continue
+            if len(fields) > len(names):
+                if issue_count < MAX_ISSUES:
+                    issues.append(SourceIssue(line, f"Has {len(fields)} fields but the header has {len(names)}."))
+                issue_count += 1
                 continue
-        if len(fields) > len(names):
-            if issue_count < MAX_ISSUES:
-                issues.append(SourceIssue(line, f"Has {len(fields)} fields but the header has {len(names)}."))
-            issue_count += 1
-            continue
-        objects.append({names[i]: value for i, value in enumerate(fields)})
-    label = _DELIMITER_LABELS.get(delimiter, delimiter)
+            if len(rows) >= MAX_ROWS:
+                over = True
+                break
+            # Rows shorter than the header keep their missing cells undefined.
+            rows.append(tuple(fields) if len(fields) == len(names) else tuple(fields) + (MISSING,) * (len(names) - len(fields)))
     # A file cut at a line break may end inside a quoted field, so its last record is not trusted.
-    if cut and len(objects) > 1:
-        objects.pop()
-    table = _table(path, "TSV" if delimiter == "\t" else "CSV", encoding, label, sha, size, objects, issues, issue_count, cut)
-    # Rows shorter than the header keep their missing cells undefined; make sure every header column exists.
-    if names is not None and len(table.columns) < len(names):
-        where = [names.index(c) for c in table.columns]
-        rows = []
-        for row in table.rows:
-            cells: list[Any] = [MISSING] * len(names)
-            for i, at in enumerate(where):
-                cells[at] = row[i]
-            rows.append(cells)
-        table.columns, table.rows = list(names), rows
-    return table
+    if source.cut and not over and len(rows) > 1:
+        rows.pop()
+    if not rows:
+        raise _no_rows(name, issues, issue_count)
+    return SourceTable(path=source.path, format="TSV" if delimiter == "\t" else "CSV", encoding=source.label,
+                       delimiter=_DELIMITER_LABELS.get(delimiter, delimiter), sha256=source.sha256, bytes=source.bytes,
+                       columns=names or [], rows=rows, issues=issues, issue_count=issue_count, truncated=source.cut or over)
 
 
 # ---------------------------------------------------------------- cells and columns
@@ -1155,7 +1290,7 @@ def _weight(item: Node) -> int | None:
     return None
 
 
-def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
+def convert(table: SourceTable, mapping: SourceMapping, cancel: web.Cancel = None) -> SourceConversion:
     removed: dict[str, int] = {}
     examples: list[Example] = []
     conversations = 0
@@ -1186,7 +1321,7 @@ def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
         return messages, None
 
     def drafts() -> Iterator[tuple[str, list[Message], str | None]]:
-        rows = table.rows
+        rows, file = table.rows, table.file
         if mapping.shape == THREADS:
             id_, up = table.column(mapping.id_column), table.column(mapping.parent_column)
             speaker, said = table.column(mapping.speaker_column), table.column(mapping.text_column)
@@ -1195,6 +1330,8 @@ def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
             by_id: dict[str, int] = {}
             answered: set[str] = set()
             for i, row in enumerate(rows):
+                if i % 1024 == 0:
+                    web.stop_if(cancel)
                 key = trim(text(row[id_]))
                 if key:
                     by_id.setdefault(key, i)
@@ -1229,8 +1366,10 @@ def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
             said, order_at = table.column(mapping.text_column), table.column(mapping.order_column)
             if key < 0 or speaker < 0 or said < 0:
                 raise DatasetError("Choose the conversation ID, speaker and text columns.")
-            groups: dict[str, list[tuple[list[Any], int]]] = {}
+            groups: dict[str, list[tuple[tuple[Any, ...], int]]] = {}
             for i, row in enumerate(rows):
+                if i % 1024 == 0:
+                    web.stop_if(cancel)
                 groups.setdefault(text(row[key]), []).append((row, i))
             for id_, members in groups.items():
                 if is_blank(id_):
@@ -1249,7 +1388,7 @@ def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
             if _matches(mapping.exclude, table, row):
                 yield "", [], "Left out by your filter"
                 continue
-            entity = text(row[entity_column]) if entity_column >= 0 else table.file + " · row " + str(i + 1)
+            entity = text(row[entity_column]) if entity_column >= 0 else file + " · row " + str(i + 1)
             messages = []
             problem = None
             if mapping.shape in (AIGYM, MESSAGES, SHAREGPT):
@@ -1282,8 +1421,13 @@ def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
                 messages.append(Message("assistant", cell(row, mapping.assistant_column)))
             yield entity, messages, problem
 
+    share: dict[str, str] = {}
     for entity, messages, problem in drafts():
         conversations += 1
+        if conversations % 1024 == 0:
+            web.stop_if(cancel)
+            if conversations % capacity.EVERY == 0:
+                capacity.guard("Turning rows into conversations")
         if problem is not None:
             remove(problem)
             continue
@@ -1318,6 +1462,9 @@ def convert(table: SourceTable, mapping: SourceMapping) -> SourceConversion:
             if reason is not None:
                 remove(reason)
             else:
+                # Equal entities are kept once; a column of distinct ones is not worth a dictionary of them all.
+                if entity_column >= 0 and (entity in share or len(share) < 65536):
+                    entity = share.setdefault(entity, entity)
                 examples.append(Example(entity, tuple(part)))
     return SourceConversion(examples, dict(sorted(removed.items(), key=lambda kv: ordinal_key(kv[0]))), conversations)
 
@@ -1430,82 +1577,137 @@ def _letter_or_digit(ch: str) -> bool:
     return category[0] == "L" or category == "Nd"
 
 
+@functools.cache
+def _letters() -> re.Pattern:
+    return re.compile("[" + _bmp_class(_letter_or_digit) + "]+")
+
+
+_ASCII_LETTERS = re.compile("[0-9A-Za-z]+")
+
+
 def normal(example: Example) -> str:
     """The text of a conversation without case, spacing or punctuation, for spotting copies across the split."""
     out: list[str] = []
-    length = 0
     for message in example.messages:
-        gap = False
-        for ch in message.content:
-            if ch.isascii() and ch.isalnum() or not ch.isascii() and _letter_or_digit(ch):
-                if gap and length > 0:
-                    out.append(" ")
-                    length += 1
-                out.append(ch.lower() if ch.isascii() else _lower_char(ch))
-                length += 1
-                gap = False
-            else:
-                gap = True
+        content = message.content
+        plain = content.isascii()
+        words = (_ASCII_LETTERS if plain else _letters()).findall(content)
+        if words:
+            joined = " ".join(words)
+            # A gap before the first word counts only after an earlier message.
+            if out and not content.startswith(words[0]):
+                out.append(" ")
+            out.append(joined.lower() if plain else "".join([c.lower() if c.isascii() else _lower_char(c) for c in joined]))
         out.append("\n")
-        length += 1
     return "".join(out)
+
+
+def _digest(value: str) -> bytes:
+    # Bytes sort as their upper-case hex does.
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).digest()
+
+
+def _normal_key(example: Example) -> bytes:
+    """Only equality matters, and a hash is far smaller than a second copy of every conversation."""
+    return _digest(normal(example))
+
+
+def _normal_keys(examples: list[Example], cancel: web.Cancel) -> list[bytes]:
+    keys = []
+    for i, x in enumerate(examples):
+        if i % 1024 == 0:
+            web.stop_if(cancel)
+            if i % capacity.EVERY == 0:
+                capacity.guard("The check")
+        keys.append(_normal_key(x))
+    return keys
 
 
 def held_out_entities(examples: Iterable[Example]) -> set[str]:
     """The held-out entities of these conversations, by the same rule as datasets.held_out."""
-    return datasets.held_out(SimpleNamespace(examples=list(examples)))  # type: ignore[arg-type]
+    return datasets.first_fifth(x.entity for x in examples)
 
 
-def _sample(unique: list[tuple[Example, str]], keep: int, seed: str) -> list[tuple[Example, str]]:
-    """Sampling without a random number generator: order by a hash of the seed, then deal one conversation per entity in turn."""
-    if len(unique) <= keep:
-        return unique
-    groups: dict[str, list[tuple[Example, str]]] = {}
-    for item in unique:
-        groups.setdefault(item[0].entity, []).append(item)
-    ordered = sorted(groups.items(), key=lambda g: _hash(seed + "\n" + g[0]))
-    queues = [sorted(members, key=lambda x: _hash(seed + "\n" + x[1])) for _, members in ordered]
-    positions = [0] * len(queues)
-    picked: set[str] = set()
-    while len(picked) < keep:
-        for q, queue in enumerate(queues):
-            if positions[q] < len(queue) and len(picked) < keep:
-                picked.add(queue[positions[q]][1])
-                positions[q] += 1
-    return [x for x in unique if x[1] in picked]
+def _sample(examples: list[Example], keys: list[bytes], keep: int, seed: str, cancel: web.Cancel = None) -> list[int]:
+    """Which conversations to keep, in order. Sampling without a random number generator: order by a hash of the seed, then
+    deal one conversation per entity in turn. Entities that run out leave the round."""
+    if len(examples) <= keep:
+        return list(range(len(examples)))
+    capacity.guard("The check")
+    groups: dict[str, list[int]] = {}
+    for i, x in enumerate(examples):
+        if i % capacity.EVERY == 0:
+            capacity.guard("The check")
+        groups.setdefault(x.entity, []).append(i)
+    queues = []
+    for at, entity in enumerate(sorted(groups, key=lambda e: _digest(seed + "\n" + e))):
+        if at % 1024 == 0:
+            web.stop_if(cancel)
+            if at % capacity.EVERY == 0:
+                capacity.guard("The check")
+        members = groups[entity]
+        if len(members) > 1:
+            members.sort(key=lambda i: _digest(seed + "\n" + keys[i].hex().upper()))
+        queues.append(members)
+    picked: list[int] = []
+    turn = 0
+    while len(picked) < keep and queues:
+        picked.extend(itertools.islice((q[turn] for q in queues), keep - len(picked)))
+        turn += 1
+        queues = [q for q in queues if len(q) > turn]
+    picked.sort()
+    return picked
 
 
-def _measure(examples: list[Example]) -> tuple[int, int]:
+def _measure(examples: list[Example], cancel: web.Cancel = None) -> tuple[int, int]:
     size = longest = 0
-    for example in examples:
-        size += len(netjson.dumps(example.to_json()).encode("utf-8", "surrogatepass")) + 1
+    for i, example in enumerate(examples):
+        if i % 1024 == 0:
+            web.stop_if(cancel)
+        size += len(netjson.dumps(example.to_json())) + 1  # ASCII, so characters are bytes
         longest = max(longest, sum(utf16_len(m.content) for m in example.messages))
     return size, longest
 
 
-def _check_own(unique: list[tuple[Example, str]], from_file: set[str], converted: int, passed: int, keep: int, emails: int, phones: int,
-               options: CheckOptions) -> CheckReport:
-    held_entities = {x[0].entity for x in unique if x[1] in from_file}
-    training = [x for x in unique if x[1] not in from_file]
-    before = len(training)
-    training = [x for x in training if x[0].entity not in held_entities]
-    same_entity = before - len(training)
+def _check_own(unique: list[Example], keys: list[bytes], boundary: int, converted: int, keep: int, emails: int, phones: int,
+               options: CheckOptions, cancel: web.Cancel) -> CheckReport:
+    # Conversations from `boundary` on are the held-out file's.
+    passed = len(unique)
+    held_entities = {x.entity for x in unique[boundary:]}
+    training = [i for i in range(boundary) if unique[i].entity not in held_entities]
+    same_entity = boundary - len(training)
     # The size choice applies to training; the held-out file is kept whole.
     size_left_out = max(0, len(training) - keep)
-    training = _sample(training, keep, options.seed)
-    training_text = {normal(x[0]) for x in training}
-    held = [x[0] for x in unique if x[1] in from_file]
-    before = len(held)
-    held = [x for x in held if normal(x) not in training_text]
-    leaks = before - len(held)
-    examples = [x[0] for x in training] + held
+    left = [unique[i] for i in training]
+    chosen = [left[i] for i in _sample(left, [keys[i] for i in training], keep, options.seed, cancel)]
+    training_text = set(_normal_keys(chosen, cancel))
+    held = unique[boundary:]
+    texts = _normal_keys(held, cancel)
+    held = [x for x, t in zip(held, texts) if t not in training_text]
+    leaks = len(texts) - len(held)
+    examples = chosen + held
     own = sorted({x.entity for x in held}, key=ordinal_key)
-    size, longest = _measure(examples)
+    size, longest = _measure(examples, cancel)
     return CheckReport(examples, converted, converted - passed, passed, leaks, emails, phones, len({x.entity for x in examples}), len(own),
-                       len(training), len(held), size, longest, own, same_entity, size_left_out)
+                       len(chosen), len(held), size, longest, own, same_entity, size_left_out)
 
 
-def check(converted: list[Example], options: CheckOptions, held_out_file: list[Example] | None = None) -> CheckReport:
+# Ten digits with at most two other characters between them: anything PHONE finds holds this, and most text does not.
+_TEN_DIGITS = re.compile(rf"[{_DIGIT}](?:[^{_DIGIT}]{{0,2}}[{_DIGIT}]){{9}}")
+
+
+def _personal(content: str, mask: bool) -> tuple[int, int, str]:
+    """How many emails and phone numbers a text holds, and the text, masked when asked."""
+    mailed = "@" in content
+    rest = EMAIL.sub(" ", content) if mailed else content
+    emails = sum(1 for _ in EMAIL.finditer(content)) if mailed else 0
+    phones = sum(1 for _ in PHONE.finditer(rest)) if _TEN_DIGITS.search(rest) else 0
+    if mask and (emails or phones):
+        content = PHONE.sub("[PHONE]", EMAIL.sub("[EMAIL]", content))
+    return emails, phones, content
+
+
+def check(converted: list[Example], options: CheckOptions, held_out_file: list[Example] | None = None, cancel: web.Cancel = None) -> CheckReport:
     """Removes exact duplicates, optionally masks emails and phone numbers, keeps at most options.keep conversations
     spread evenly across entities, then removes held-out conversations that also appear in training.
     The same input, options and seed give the same result on every computer.
@@ -1515,44 +1717,60 @@ def check(converted: list[Example], options: CheckOptions, held_out_file: list[E
     the size choice applies to training only, and held-out conversations that repeat a training one are removed."""
     keep = min(max(options.keep, 2), datasets.MAX_EXAMPLES)
     emails = phones = 0
-    unique: list[tuple[Example, str]] = []
-    seen: set[str] = set()
-    from_file: set[str] = set()
-    for index, source in enumerate(list(converted) + list(held_out_file or [])):
-        example = source
-        for message in source.messages:
-            emails += sum(1 for _ in EMAIL.finditer(message.content))
-            phones += sum(1 for _ in PHONE.finditer(EMAIL.sub(" ", message.content)))
-        if options.mask_personal:
-            example = replace(source, messages=tuple(replace(m, content=PHONE.sub("[PHONE]", EMAIL.sub("[EMAIL]", m.content))) for m in source.messages))
+    unique: list[Example] = []
+    keys: list[bytes] = []
+    seen: set[bytes] = set()
+    boundary = None
+    for index, example in enumerate(itertools.chain(converted, held_out_file or ())):
+        if index % 1024 == 0:
+            web.stop_if(cancel)
+            if index and index % capacity.EVERY == 0:
+                capacity.guard("The check")
+        if index == len(converted):
+            boundary = len(unique)
+        texts = []
+        for message in example.messages:
+            mail, phone, content = _personal(message.content, options.mask_personal)
+            emails += mail
+            phones += phone
+            texts.append(content)
+        if any(content is not m.content for content, m in zip(texts, example.messages)):
+            example = replace(example, messages=tuple([replace(m, content=content) for m, content in zip(example.messages, texts)]))
         # Two conversations with the same messages are duplicates even under different entities.
-        key = _hash(_messages_json(example.messages))
+        key = _digest(_messages_json(example.messages))
         if key not in seen:
             seen.add(key)
-            unique.append((example, key))
-            if index >= len(converted):
-                from_file.add(key)
+            unique.append(example)
+            keys.append(key)
+    del seen
     passed = len(unique)
     if held_out_file is not None:
-        return _check_own(unique, from_file, len(converted) + len(held_out_file), passed, keep, emails, phones, options)
+        return _check_own(unique, keys, passed if boundary is None else boundary, len(converted) + len(held_out_file), keep, emails, phones,
+                          options, cancel)
 
-    examples = [x[0] for x in _sample(unique, keep, options.seed)]
+    examples = unique if passed <= keep else [unique[i] for i in _sample(unique, keys, keep, options.seed, cancel)]
+    del unique, keys
 
     # A held-out conversation whose text also sits in training would make the test easier than it is.
     leaks = 0
+    normals = _normal_keys(examples, cancel)
     for _ in range(8):
         held = held_out_entities(examples)
-        training = {normal(x) for x in examples if x.entity not in held}
-        before = len(examples)
-        examples = [x for x in examples if not (x.entity in held and normal(x) in training)]
-        leaks += before - len(examples)
-        # Removing every conversation of an entity changes which entities are held out, so look again.
-        if before == len(examples) or held_out_entities(examples) == held:
+        training = {t for x, t in zip(examples, normals) if x.entity not in held}
+        left = [i for i, x in enumerate(examples) if not (x.entity in held and normals[i] in training)]
+        removed = len(examples) - len(left)
+        if removed == 0:
             break
+        leaks += removed
+        examples, normals = [examples[i] for i in left], [normals[i] for i in left]
+        # Removing every conversation of an entity changes which entities are held out, so look again.
+        if held_out_entities(examples) == held:
+            break
+    del normals
 
-    held_out = held_out_entities(examples) if examples else set()
+    held_out = held_out_entities(examples)
     held_count = sum(1 for x in examples if x.entity in held_out)
-    size, longest = _measure(examples)
+    size, longest = _measure(examples, cancel)
     return CheckReport(examples, len(converted), len(converted) - passed, passed, leaks, emails, phones,
                        len({x.entity for x in examples}), len(held_out), len(examples) - held_count, held_count, size, longest)
 
@@ -1572,9 +1790,9 @@ def blocker(report: CheckReport) -> str | None:
         return ("No training conversations are left: each one shares its entity with the held-out file. In the mapping, choose an entity "
                 "whose values differ between the files, or none.")
     if len(report.examples) > datasets.MAX_EXAMPLES:
-        return "Training and held-out conversations together are over 50,000. Keep fewer for training."
+        return f"Training and held-out conversations together are over {datasets.MAX_EXAMPLES:,}. Keep fewer for training."
     if report.bytes > datasets.MAX_SOURCE_BYTES:
-        return "The result is larger than 128 MiB. Keep fewer conversations."
+        return f"The result is larger than {datasets.MAX_SOURCE_BYTES / (1 << 30):g} GiB. Keep fewer conversations."
     return None
 
 
@@ -1595,6 +1813,7 @@ def save(root: str | Path, name: str, sources: list[tuple[SourceTable, SourceMap
     if utf16_len(name) == 0 or utf16_len(name) > 120 or any(ch in _INVALID_NAME for ch in name):
         raise DatasetError('Give the dataset a name of up to 120 characters without \\ / : * ? " < > |.')
     rows = tuple(report.examples)
+    capacity.require_disk(root, report.bytes * 2)
     dataset = datasets.Dataset(str(uuid.uuid4()), name, datetime.now(timezone.utc),
                                store.sha256_hex("\n".join(t.sha256 for t, _, _ in sources)), rows, datasets.content_hash(rows),
                                held_out=list(report.own_held_out) if report.own_held_out is not None else None)

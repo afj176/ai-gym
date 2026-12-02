@@ -57,7 +57,7 @@ public static class AutopilotTools
     /// </summary>
     public static async Task<(string Summary, object Data, AutopilotImported Show)> Import(HubDatasetClient hub, string root, string id, string split, int keep, Action<string, int?, int?>? progress, CancellationToken ct)
     {
-        if (keep is < 2 or > GymDatasets.MaxExamples) throw new ArgumentException("Keep between 2 and 50,000 conversations.");
+        if (keep is < 2 or > GymDatasets.MaxExamples) throw new ArgumentException("Keep between 2 and 1,000,000 conversations.");
         var review = await hub.Review(HubDatasetClient.Repo(id.Trim()), ct);
         if (review.Gated) throw new LabSetupException($"{review.Id} is gated. Add it yourself from Datasets after accepting its terms.");
         var chosen = review.Splits.FirstOrDefault(s => string.Equals(s.Split, split.Trim(), StringComparison.OrdinalIgnoreCase) || string.Equals(s.Config + "/" + s.Split, split.Trim(), StringComparison.OrdinalIgnoreCase))

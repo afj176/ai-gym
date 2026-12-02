@@ -10,7 +10,7 @@ import threading
 
 from gi.repository import Gtk
 
-from .. import connections, datasets, lab, store
+from .. import capacity, connections, datasets, lab, store
 from .common import (Notice, Pose, box, button, card, clear, dropdown, empty_state, eyebrow, heading, mono, muted, on_main,
                      page, pill, row, run_async, set_dropdown, spacer, state_tone, tint)
 
@@ -40,7 +40,7 @@ EFFECTS = {
 
 def build(window):
     notice = Notice()
-    state = {"agents": [], "datasets": [], "runs": [], "run": None, "busy": None}
+    state = {"agents": [], "datasets": [], "runs": [], "run": None, "busy": None, "loads": 0}
     agent_box = dropdown([])
     dataset_box = dropdown([])
     objective = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8, left_margin=8, right_margin=8)
@@ -143,15 +143,30 @@ def build(window):
 
     def refresh() -> None:
         state["agents"] = chat_choices(connections.load())
-        state["datasets"] = sorted(datasets.load(store.root())[0], key=lambda d: d.imported, reverse=True)
         set_dropdown(agent_box, [c.display_name + f" · {c.model}" for c in state["agents"]] or ["No chat connections"])
-        set_dropdown(dataset_box, ["No dataset"] + [d.name for d in state["datasets"]])
+        load_datasets()
         fill_runs()
         if state["run"]:
             show(next((r for r in state["runs"] if r.id == state["run"].id), None))
         else:
             show(None)
         update_actions()
+
+    def load_datasets() -> None:
+        """A large dataset takes a while to read, so the list is filled when it arrives; a newer refresh makes an older one stale."""
+        state["loads"] += 1
+        load = state["loads"]
+
+        def done(found: list[datasets.Dataset]) -> None:
+            if load != state["loads"]:
+                return
+            index = dataset_box.get_selected()
+            chosen = state["datasets"][index - 1].id if 0 < index <= len(state["datasets"]) else None
+            state["datasets"] = found
+            set_dropdown(dataset_box, ["No dataset"] + [d.name for d in found])
+            dataset_box.set_selected(next((i for i, d in enumerate(found, 1) if d.id == chosen), 0))
+        run_async(lambda: sorted(datasets.load(store.root())[0], key=lambda d: d.imported, reverse=True), done,
+                  lambda error: notice.show(capacity.explain(error), "error"))
 
     cancel = threading.Event()
 
