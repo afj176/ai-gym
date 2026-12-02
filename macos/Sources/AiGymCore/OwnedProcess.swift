@@ -14,6 +14,9 @@ import Glibc
 ///   gone (AI Gym quit, crashed or was force-quit, or the wrapper was SIGKILLed) it sends SIGTERM to the program, waits
 ///   up to five seconds and then sends SIGKILL.
 ///
+/// Once the program has started (with the caller's streams) the wrapper silences its own standard error: macOS's /bin/sh is
+/// bash 3.2, which would otherwise report the killed watcher after the program's last line.
+///
 /// When the wrapper leads its own process group (Foundation starts children that way) the signals go to the whole group,
 /// so helpers the program started (pip, data loader workers) stop with it; otherwise to the program alone.
 public enum OwnedProcess {
@@ -25,6 +28,7 @@ public enum OwnedProcess {
     }
     "$@" &
     child=$!
+    exec 2>/dev/null
     (
       trap '' TERM INT HUP
       owned() {

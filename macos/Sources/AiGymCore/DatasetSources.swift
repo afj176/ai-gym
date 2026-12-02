@@ -402,12 +402,17 @@ public enum DatasetSources {
 
     // MARK: reading
 
+    /// The file's size now. A URL's resource values are cached on macOS, so a file that changed would keep its old size.
+    static func fileLength(_ url: URL) throws -> Int64 {
+        (try FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
     public static func read(_ url: URL) throws -> SourceTable {
         let fm = FileManager.default
         let name = url.lastPathComponent
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else { throw DatasetError("The file is no longer there.") }
-        let length = Int64((try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0)
+        let length = try fileLength(url)
         if length > maxFileBytes { throw DatasetError("\(name) is larger than 4 GiB. Split it into smaller files first.") }
         if length == 0 { throw DatasetError("\(name) is empty.") }
         let ext = url.pathExtension.isEmpty ? "" : "." + url.pathExtension.lowercased()
@@ -449,7 +454,7 @@ public enum DatasetSources {
 
     /// Reads a CSV or TSV again with a chosen delimiter or without a header row.
     public static func readDelimited(_ url: URL, delimiter: Character?, header: Bool) throws -> SourceTable {
-        let length = Int64((try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0)
+        let length = try fileLength(url)
         return try readDelimited(url.path, try load(url, length: length), length, delimiter.flatMap { $0.utf16.count == 1 ? $0.utf16.first : nil }, header)
     }
 

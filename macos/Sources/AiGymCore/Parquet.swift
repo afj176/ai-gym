@@ -105,7 +105,7 @@ final class ParquetReader {
 
     init(_ url: URL) throws {
         do { handle = try FileHandle(forReadingFrom: url) } catch { throw ParquetError(.damaged, "it could not be opened") }
-        fileLength = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        fileLength = (try? DatasetSources.fileLength(url)) ?? 0
     }
 
     func close() { try? handle.close() }

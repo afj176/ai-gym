@@ -74,6 +74,13 @@ enum ParquetChecks {
         let good = ParquetWriter.flat(columns, rows, 10)
         check(message("short.parquet", Array(good[..<(good.count - 30)]) + Array(good[(good.count - 8)...])).hasPrefix("short.parquet could not be read as Parquet. It looks damaged: "), "a damaged file is refused as damaged")
 
+        // The same URL read again after the file changed size.
+        let changing = scratch.appendingPathComponent("changing.parquet")
+        try Data(ParquetWriter.flat(columns, Array(rows.prefix(1)), 10)).write(to: changing)
+        let before = try DatasetSources.read(changing).rows.count
+        try Data(ParquetWriter.flat(columns, rows + rows + rows, 10)).write(to: changing)
+        check(before == 1 && (try? DatasetSources.read(changing).rows.count) == rows.count * 3, "a Parquet file that changed size is read at its new size")
+
         // Damaged files: bytes flipped, overwritten or cut, in files of every kind. Each must read or be refused, quickly.
         var random = Random(seed: 20261201)
         var tried = 0, refused = 0

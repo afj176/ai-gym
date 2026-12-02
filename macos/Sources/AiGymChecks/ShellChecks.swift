@@ -223,6 +223,18 @@ enum ShellChecks {
         let printed = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         exits.waitUntilExit()
         check(exits.terminationStatus == 3 && printed == "through\n", "the program's output and exit status pass through the watchdog")
+        // The watchdog adds nothing of its own: bash 3.2 (macOS's /bin/sh) would report the watcher it kills.
+        for shell in [OwnedProcess.shell, "/bin/bash"] where FileManager.default.isExecutableFile(atPath: shell) {
+            let fails = try OwnedProcess.make(sh, ["-c", "\(sleep) 1; echo first >&2; echo reason >&2; exit 1"])
+            fails.executableURL = URL(fileURLWithPath: shell)
+            let errors = Pipe()
+            fails.standardError = errors
+            try fails.run()
+            let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            fails.waitUntilExit()
+            if text != "first\nreason\n" { print("  stderr: \(text)") }
+            check(fails.terminationStatus == 1 && text == "first\nreason\n", "only the program writes to its standard error (\(shell))")
+        }
 
         // AI Gym (the stand-in) dies: the program and the helper it started stop.
         let app = standIn()
