@@ -11,6 +11,8 @@ final class StubServer: @unchecked Sendable {
     private var replies: [(Int, String)]
     private(set) var requests: [String] = []
     private let lock = NSLock()
+    private var stopping = false
+    private let ended = DispatchSemaphore(value: 0)
 
     init(_ replies: [(Int, String)]) {
         self.replies = replies
@@ -29,7 +31,13 @@ final class StubServer: @unchecked Sendable {
         _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) } }
         port = Int(UInt16(bigEndian: address.sin_port))
         Thread.detachNewThread { [self] in
+            defer { ended.signal() }
             while true {
+                // Waits in short turns: closing a socket another thread is accepting on does not reliably wake it.
+                var waiting = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                let ready = poll(&waiting, 1, 10)
+                if lock.withLock({ stopping }) { return }
+                if ready <= 0 { continue }
                 let client = accept(fd, nil, nil)
                 if client < 0 { return }
                 handle(client)
@@ -61,7 +69,12 @@ final class StubServer: @unchecked Sendable {
         close(client)
     }
 
-    func stop() { _ = shutdown(fd, 2); close(fd) }
+    /// Closes the socket only once its thread has ended. Otherwise the next server can be given the same descriptor
+    /// number while that thread is still about to accept on it, and this server answers the next one's request.
+    func stop() {
+        lock.withLock { stopping = true }
+        if ended.wait(timeout: .now() + 10) == .success { close(fd) }
+    }
 }
 
 /// Models & connections parity (MainWindow.ModelLibrary.cs, MainWindow.AiConnections.cs, ModelDiscovery.cs,
@@ -282,6 +295,9 @@ enum ModelLibraryChecks {
         let listed = run(.models, [(200, #"{"data":[{"id":"a"},{"id":"a"},{"id":"b"}]}"#)])
         check(detail(listed) == "Passed · Model IDs: a, a, b" && listed.0["Models"] == .array(["a", "b"]), "a Models check lists the reported IDs as Windows does")
         check(detail(run(.models, [(200, #"{"data":[]}"#)])) == "Passed · Server returned no model IDs; inference remains untested.", "an empty model list says inference is untested")
+        // A server that has stopped never answers for the next one, even when both get the same descriptor number.
+        let turns = (0..<50).map { turn in detail(run(.models, [(200, #"{"data":[{"id":"m\#(turn)"}]}"#)])) }
+        check(turns == (0..<50).map { "Passed · Model IDs: m\($0)" }, "a stopped test server does not answer for the next one")
         check(detail(run(.models, [(404, "{}")])) == "Unavailable · HTTP 404: this endpoint does not expose this capability in its current configuration. Other capabilities can still work. Check the server route and configuration.",
               "a missing route is unavailable in Windows' words")
         check(detail(run(.chat, [(401, "{}")])) == "Failed · HTTP 401: check this connection's API key and server access settings.", "a refused key says to check the API key")
