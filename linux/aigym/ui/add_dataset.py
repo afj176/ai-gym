@@ -1170,7 +1170,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
                 event.set()
 
     def on_main_if(alive: Callable[[], bool], fn: Callable[[], None]) -> None:
-        GLib.idle_add(lambda: (alive() and fn(), False)[1])
+        GLib.idle_add(lambda: (alive() and fn(), False)[1], priority=GLib.PRIORITY_DEFAULT)
 
     def set_mode(mode: str) -> None:
         if state["building"]:

@@ -210,7 +210,7 @@ def build(window: Gtk.Window, notify: Callable[[str, str], None], saved: Callabl
                 finished["count"] += 1
                 done_now = finished["count"]
                 GLib.idle_add(lambda: (progress.set_fraction(done_now / len(batch)),
-                                       status.set_text(f"{done_now:,} of {len(batch):,} conversations rewritten"), False)[2])
+                                       status.set_text(f"{done_now:,} of {len(batch):,} conversations rewritten"), False)[2], priority=GLib.PRIORITY_DEFAULT)
 
         def end(error: Exception | None = None) -> None:
             state["running"] = False

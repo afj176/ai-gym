@@ -295,6 +295,13 @@ def pump(GLib, seconds: float = 0.2) -> None:
     loop.run()
 
 
+def pump_until(GLib, met, seconds: float = 20.0) -> None:
+    """Runs the main loop until the condition holds: a busy computer may take long to deliver a background result."""
+    deadline = time.monotonic() + seconds
+    while not met() and time.monotonic() < deadline:
+        pump(GLib, 0.05)
+
+
 def run_window_checks(app, Adw, GLib, Gtk, common, shell) -> None:
     theme = common.Theme()
     window = shell.MainWindow(app, theme)
@@ -354,7 +361,7 @@ def run_window_checks(app, Adw, GLib, Gtk, common, shell) -> None:
     done: list = []
     window.begin_operation(lambda: None)
     window.run_operation(lambda: 42, done.append)
-    pump(GLib, 0.5)
+    pump_until(GLib, lambda: done)
     check(done == [42] and not window.lab_busy, f"run_operation ends the operation before reporting {done} {window.operations}")
     scanning = {"on": True}
     window.register_busy(lambda: scanning["on"], lambda: scanning.update(on=False))

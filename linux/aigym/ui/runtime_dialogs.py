@@ -40,7 +40,7 @@ def ask_from_worker(window: Gtk.Window, cancel: threading.Event | None = None):
             result[0] = value
             done.set()
         with _open:
-            GLib.idle_add(lambda: (ask(window, title, body, primary, secondary, answered), False)[1])
+            GLib.idle_add(lambda: (ask(window, title, body, primary, secondary, answered), False)[1], priority=GLib.PRIORITY_DEFAULT)
             while not done.wait(.2):
                 if cancel is not None and cancel.is_set():
                     return None

@@ -16,6 +16,12 @@ from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from .. import brand  # noqa: E402
 
 
+def hand_over(fn: Callable[[], Any]) -> None:
+    """Runs fn once on the main loop, from any thread and in order. Not at idle priority: GTK's redraws outrank that, so on a
+    slow computer an animating spinner would keep the result from ever arriving."""
+    GLib.idle_add(lambda: (fn(), False)[1], priority=GLib.PRIORITY_DEFAULT)
+
+
 def run_async(work: Callable[[], Any], done: Callable[[Any], None] | None = None, failed: Callable[[Exception], None] | None = None) -> threading.Thread:
     """Run work on a thread and hand the result or error back on the main loop."""
     def body() -> None:
@@ -25,17 +31,17 @@ def run_async(work: Callable[[], Any], done: Callable[[Any], None] | None = None
             traceback.print_exc()
             if failed:
                 # Bind the error now: Python unbinds the except variable when the block ends.
-                GLib.idle_add(lambda caught=error: (failed(caught), False)[1])
+                hand_over(lambda caught=error: failed(caught))
             return
         if done:
-            GLib.idle_add(lambda: (done(result), False)[1])
+            hand_over(lambda: done(result))
     thread = threading.Thread(target=body, daemon=True)
     thread.start()
     return thread
 
 
 def on_main(fn: Callable[..., Any], *args: Any) -> None:
-    GLib.idle_add(lambda: (fn(*args), False)[1])
+    hand_over(lambda: fn(*args))
 
 
 def friendly_name(name: str) -> str:
