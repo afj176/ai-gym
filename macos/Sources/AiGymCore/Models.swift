@@ -231,7 +231,9 @@ public enum Models {
                 guard visited.insert(folder.path).inserted else { continue }
                 if entries >= maxEntries { limited = true; break scanning }
                 let children: [URL]
-                do { children = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]) }
+                // By name: macOS lists a folder under its resolved path (/private/var for /var), which would not match the
+                // folder the person chose.
+                do { children = try fm.contentsOfDirectory(atPath: folder.path).map { folder.appendingPathComponent($0) } }
                 catch {
                     let failure = readFailure(error)
                     blocked = blocked || failure.blocked

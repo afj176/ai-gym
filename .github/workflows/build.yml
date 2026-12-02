@@ -64,6 +64,8 @@ jobs:
         working-directory: macos
         run: swift run AiGymChecks "$GITHUB_WORKSPACE"
       - name: Build the app
+        # Also after a failed check, so one run shows compile errors too.
+        if: ${{ !cancelled() }}
         run: sh macos/scripts/build-app.sh
       - uses: actions/upload-artifact@v4
         with:

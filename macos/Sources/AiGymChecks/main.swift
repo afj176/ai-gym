@@ -8,8 +8,10 @@ let fixtures = repo.appendingPathComponent("shared/fixtures/datasets")
 var checks = 0
 setvbuf(stdout, nil, _IONBF, 0)
 
+var failures = 0
 func check(_ ok: Bool, _ name: String) {
-    guard ok else { print("FAIL " + name); exit(1) }
+    // Every failure is reported before the run fails, so one run on a Mac shows all of them.
+    guard ok else { print("FAIL " + name); fflush(nil); failures += 1; return }
     print("PASS " + name)
     checks += 1
 }
@@ -77,4 +79,5 @@ try UseInCompareChecks.run(check: check)
 try ParityBChecks.run(repo: repo, scratch: scratch, check: check) // Datasets, Training lab and Compare parity (section B)
 try ModelLibraryChecks.run(scratch: scratch, check: check)
 try ShellChecks.run(repo: repo, scratch: scratch, check: check)
+if failures > 0 { print("\(failures) macOS core checks FAILED, \(checks) passed"); exit(1) }
 print("\(checks) macOS core checks passed")
